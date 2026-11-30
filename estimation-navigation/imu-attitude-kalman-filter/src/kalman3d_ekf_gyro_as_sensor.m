@@ -1,0 +1,155 @@
+%KALMAN3D_EKF_GYRO_AS_SENSOR  3D attitude EKF (quaternion + body rates), gyrometer used as a sensor.
+%
+% Purpose
+%   Estimates the full 3D attitude of the IMU with an Extended Kalman
+%   Filter fusing accelerometer, magnetometer and gyrometer.
+%     State       : X = [q0 q1 q2 q3 p q r]'   (attitude quaternion, body rates in rad/s)
+%     Model       : q(k+1) = (I + dt/2*Omega(p,q,r)) q(k),  [p q r](k+1) = [p q r](k)
+%                   (+ process noise w ~ N(0, Q))
+%     Measurement : y = [M'*ACC0; M'*MAG0; p; q; r] + v,   v ~ N(0, R)
+%                   M = quat2M(q), ACC0 / MAG0 = gravity and magnetic field
+%                   measured during the calibration (reference frame).
+%
+% Inputs
+%   Simulation mode (default): data/simimu_static.mat (calibration) and
+%   data/simimu_3Dmaneuver.mat (yaw/pitch/roll manoeuvre with true attitude).
+%   Hardware mode: imu411 board on serial port COM (Windows only).
+%
+% Outputs
+%   Figure 1: 3D view of the IMU (estimated and true attitude) and Euler
+%   angles (estimated vs. true) over time.
+%   Workspace: obs, xtrue, xhat (estimated state history).
+%
+% How to run
+%   Run this script from MATLAB (Aerospace Toolbox required). Set
+%   useSimulation = false to use the real IMU. The script stops at the end
+%   of the simulated data set or when the figure is closed.
+%
+% Santo Mancuso, Vincenzo Cavalieri - ISAE-SUPAERO, 2022
+
+%% CONFIGURATION and INITIALISATION
+clear variables; clear global; close all; clc;
+rootDir = fileparts(fileparts(mfilename('fullpath')));
+dataDir = fullfile(rootDir, 'data');
+addpath(fullfile(rootDir, 'lib'), dataDir);
+
+dt = 0.01;                      % IMU sample time [s] (100 Hz)
+COM = 'COM5';                   % Serial port of the IMU (hardware mode only)
+useSimulation = true;           % true: replay simulated data, false: real IMU
+useSimulation_visuals = useSimulation;
+simFile = fullfile(dataDir, 'simimu_3Dmaneuver.mat');
+
+%% CALIBRATION
+% Static acquisition: sensor means (ACC0, MAG0, GYR0) and variances
+% (ACCVAR, MAGVAR, GYRVAR). Run at every start so that the calibration and
+% the filter always use the same mode (simulation or hardware).
+runcalibration;
+
+%% 3D display of the IMU box
+launch3D;
+
+%% Attitude estimation
+qa = 0.0001;                    % Process noise
+ra = 0.000001;                  % Accelerometer measurement noise
+% Magnetometer and gyrometer noises: large values = these sensors are
+% almost ignored (tuning experiment). The calibrated values would be
+% MAGVAR(1:3) and deg2rad(1)^2*GYRVAR(1:3).
+rm = (10e5)*ones(1,3);
+rg = (10e5)*ones(1,3);
+Q = diag([qa qa qa qa qa qa qa]);
+R = diag([ra ra ra rm(1) rm(2) rm(3) rg(1) rg(2) rg(3)]);
+X = [1 0 0 0 0 0 0]';           % State: quaternion + p,q,r
+P = 1000*eye(7);
+
+tp = 0;
+ii = 0;
+obs = [];
+xtrue = [];
+xhat = [];
+if useSimulation
+    imu411('open', COM, simFile);
+    simInfo = load(simFile);
+    nSamples = size(simInfo.simu.obs.Data, 1);
+    clear simInfo
+else
+    imu411('open', COM);
+    nSamples = Inf;
+end
+while ii < nSamples && ishghandle(thg_est)
+    ii = ii + 1;
+    % Read sensor
+    [d, xt] = imu411('read'); % Blocking read: paces the loop at 0.01 s on the real IMU
+    % Reminder:
+    % d(1)    = Time                (s)
+    % d(2:4)  = Gyroscope     X,Y,Z (deg/s)
+    % d(5:7)  = Accelerometer X,Y,Z (g)
+    % d(8:10) = Magnetometer  X,Y,Z (Gauss)
+    t = d(1);
+    if isnan(t)                 % Serial time-out: skip this sample
+        continue;
+    end
+    obs(:, end+1) = d;
+    xtrue(:, end+1) = xt;
+
+    % Predict
+    q0 = X(1); q1 = X(2); q2 = X(3); q3 = X(4);
+    % Transition matrix: q(k+1) = (I + dt/2*Omega(p,q,r)) q(k)
+    F = eye(7) + (dt/2)*[0 -X(5) -X(6) -X(7) 0 0 0
+                         X(5) 0 X(7) -X(6) 0 0 0
+                         X(6) -X(7) 0 X(5) 0 0 0
+                         X(7) X(6) -X(5) 0 0 0 0
+                         zeros(3,7)];
+    % Jacobian of the prediction: also includes d(q(k+1))/d(p,q,r) = dt/2*Xi(q)
+    Xi = [-q1 -q2 -q3
+           q0 -q3  q2
+           q3  q0 -q1
+          -q2  q1  q0];
+    Fjac = F;
+    Fjac(1:4, 5:7) = (dt/2)*Xi;
+    X = F*X;
+    P = Fjac*P*Fjac' + Q;
+
+    % Update
+    Y = [d(5)                   % accX
+         d(6)                   % accY
+         d(7)                   % accZ
+         d(8)                   % Magnetometer X
+         d(9)                   % Magnetometer Y
+         d(10)                  % Magnetometer Z
+         deg2rad(d(2))          % Gyroscope X
+         deg2rad(d(3))          % Gyroscope Y
+         deg2rad(d(4))];        % Gyroscope Z
+    M = quat2M(X(1:4))';
+    Yhat = [M*ACC0;
+            M*MAG0;
+            X(5);
+            X(6);
+            X(7)];
+    q0 = X(1); q1 = X(2); q2 = X(3); q3 = X(4);
+    % Jacobian of M'*v with respect to q: J1*v(1) + J2*v(2) + J3*v(3)
+    J1 = 2*[q0 q1 -q2 -q3
+           -q3 q2 q1 -q0
+            q2 q3 q0 q1];
+    J2 = 2*[q3 q2 q1 q0
+            q0 -q1 q2 -q3
+           -q1 -q0 q3 q2];
+    J3 = 2*[-q2 q3 -q0 q1
+             q1 q0 q3 q2
+             q0 -q1 -q2 q3];
+    Hacc = J1*ACC0(1) + J2*ACC0(2) + J3*ACC0(3);
+    Hmag = J1*MAG0(1) + J2*MAG0(2) + J3*MAG0(3);
+    H = [Hacc zeros(3);
+         Hmag zeros(3);
+         zeros(3,4) eye(3)];
+    G = H*P*H' + R;
+    K = P*H'/G;
+    X = X + K*(Y - Yhat);
+    X(1:4) = X(1:4)/norm(X(1:4));
+    P = (eye(7) - K*H)*P;
+    xhat(:, end+1) = X;
+
+    % Update 3D visualisation
+    DCM_k = quat2dcm(X(1:4)'/norm(X(1:4)));
+    update3D;
+end
+imu411('close');

@@ -1,0 +1,14 @@
+# MATLAB / Simulink build artefacts
+slprj/
+*.slxc
+*.slx.r20*
+*.asv
+*.m~
+*.autosave
+*.mexa64
+codegen/
+# OS junk
+.DS_Store
+__MACOSX/
+._*
+Thumbs.db

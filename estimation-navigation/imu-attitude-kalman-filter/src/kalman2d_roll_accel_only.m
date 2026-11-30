@@ -1,0 +1,120 @@
+%KALMAN2D_ROLL_ACCEL_ONLY  "Basic spirit level": roll estimation from the accelerometer only (EKF).
+%
+% Purpose
+%   Estimates the roll angle theta_x of the IMU with an Extended Kalman
+%   Filter that only uses the accelerometer readings along y and z.
+%     State       : X = theta_x                      [rad]
+%     Model       : X(k+1) = X(k) + w,   w ~ N(0, Q)   (random walk)
+%     Measurement : [a_y; a_z] = [sin(X); cos(X)] + v,  v ~ N(0, R)   [g]
+%     Jacobian    : H = [cos(X); -sin(X)]
+%
+% Inputs
+%   Simulation mode (default): data/simimu_static.mat (calibration) and
+%   data/simimu_2Dmaneuver.mat (roll manoeuvre with true attitude).
+%   Hardware mode: imu411 board on serial port COM (Windows only).
+%
+% Outputs
+%   Figure 1: 3D view of the IMU (estimated and true attitude) and Euler
+%   angles (estimated vs. true) over time.
+%   Workspace: obs (raw measurements), xtrue (true state), xhat (estimated
+%   quaternion + zeros).
+%
+% How to run
+%   Run this script from MATLAB (Aerospace Toolbox required for
+%   angle2quat / angle2dcm / quat2angle / quat2dcm). Set useSimulation =
+%   false to use the real IMU. The script stops at the end of the simulated
+%   data set or when the figure is closed.
+%
+% Santo Mancuso, Vincenzo Cavalieri - ISAE-SUPAERO, 2022
+
+%% CONFIGURATION and INITIALISATION
+clear variables; clear global; close all; clc;
+rootDir = fileparts(fileparts(mfilename('fullpath')));
+dataDir = fullfile(rootDir, 'data');
+addpath(fullfile(rootDir, 'lib'), dataDir);
+
+dt = 0.01;                      % IMU sample time [s] (100 Hz)
+COM = 'COM5';                   % Serial port of the IMU (hardware mode only)
+useSimulation = true;           % true: replay simulated data, false: real IMU
+useSimulation_visuals = useSimulation;
+simFile = fullfile(dataDir, 'simimu_2Dmaneuver.mat');
+
+%% CALIBRATION
+% Static acquisition: sensor means (ACC0, MAG0, GYR0) and variances
+% (ACCVAR, MAGVAR, GYRVAR). Run at every start so that the calibration and
+% the filter always use the same mode (simulation or hardware).
+runcalibration;
+
+%% 3D display of the IMU box
+launch3D;
+
+%% Attitude estimation
+qa = 0.001;          % Process noise on the roll angle: the smaller it is,
+                     % the more the (constant-angle) model is trusted
+ra = ACCVAR(2:3);    % Accelerometer measurement noise (y, z)
+Q = diag(qa);
+R = diag(ra);
+X = 0;               % State: rotation about x (rad)
+P = deg2rad(10)^2;   % Initial covariance: about 10 deg of initial error on theta_x
+
+tp = 0;
+ii = 0;
+obs = [];            % Raw measurements
+xtrue = [];          % True state (simulation only)
+xhat = [];           % Estimated state
+
+if useSimulation
+    imu411('open', COM, simFile);
+    simInfo = load(simFile);
+    nSamples = size(simInfo.simu.obs.Data, 1);
+    clear simInfo
+else
+    imu411('open', COM);
+    nSamples = Inf;
+end
+while ii < nSamples && ishghandle(thg_est)
+    ii = ii + 1;
+    % Read sensor
+    [d, xt] = imu411('read'); % Blocking read: paces the loop at 0.01 s on the real IMU
+    % Reminder:
+    % d(1)    = Time                (s)
+    % d(2:4)  = Gyroscope     X,Y,Z (deg/s)
+    % d(5:7)  = Accelerometer X,Y,Z (g)
+    t = d(1);
+    if isnan(t)                 % Serial time-out: skip this sample
+        continue;
+    end
+    obs(:, end+1) = d;          % Noisy sensor measurements
+    xtrue(:, end+1) = xt;       % True state (only used for display)
+
+    % Predict (the angle is modelled as constant: x(k+1) = x(k))
+    F = 1;
+    P = F*P*F' + Q;             % The uncertainty grows
+
+    % Update
+    Y = [d(6); d(7)];
+    Yhat = [sin(X); cos(X)];    % Predicted measurement
+    H = [cos(X); -sin(X)];
+    S = H*P*H' + R;
+    K = P*H'/S;
+    X = X + K*(Y - Yhat);
+    P = P - K*S*K';
+
+    % Update visualisation
+    xhat(:, end+1) = [angle2quat(0, 0, X)'; zeros(3,1)];
+    DCM_k = angle2dcm(0, 0, X, 'ZYX');
+    update3D;
+end
+imu411('close');
+
+% Tuning notes
+% - Increasing Q means trusting the model less and the measurement more.
+%   With a small Q the filter does not follow abrupt roll movements well;
+%   with a larger Q even small variations of the state are tracked.
+% - During the manoeuvre the accelerometer also senses the inertial
+%   (non-gravity) acceleration along y, which this model wrongly interprets
+%   as a rotation. To reject this error the model must be trusted more
+%   (smaller Q) and the accelerometer less (larger R): this is the
+%   trade-off between responsiveness and robustness of an accelerometer-only
+%   spirit level, which motivates the use of the gyrometer (see the
+%   kalman2d_roll_gyro_* scripts).

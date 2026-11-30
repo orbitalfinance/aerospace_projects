@@ -37,6 +37,14 @@ that is, where the Nyquist plot of $G$ crosses the negative real axis.
 
 **Anti-windup.** The integrator input is corrected by $-k_{aw}\,(u_{\text{sat,in}} - u_{\text{sat,out}})$. The correction is zero while the saturation is inactive, so the nominal linear behaviour is preserved. Changing $k_{aw}$ deforms the Nyquist plot of $G$. The best $k_{aw}$ minimises $N_{\min} = -1/\operatorname{Re}G(j\omega_c)$, which maximises the limit-cycle amplitude $x_0$ and therefore the stability domain.
 
+**Influence of $k_c$ (Q1.4).** With the 4-gain law $\delta_c = k_c\theta_c + \tfrac{k_i}{s}(\theta_c-\theta) - k_p\theta - k_d q$ and $A(s)P(s) = N(s)/D(s) = 50/\big((s+10)(s^2-1)\big)$:
+
+$$
+\frac{\theta}{\theta_c} = \frac{N(s)\,(k_c s + k_i)}{s\,D(s) + N(s)\,(k_d s^2 + k_p s + k_i)}
+$$
+
+The denominator does not depend on $k_c$, so the poles stay the same. Only the zero $-k_i/k_c$ moves. The script builds this transfer function directly (no Simulink) for $k_c \in \{0, k_p/4, k_p/2, k_p\}$. It prints the poles, zeros, overshoot and settling time, and overlays the step responses.
+
 ## Folder structure
 
 ```
@@ -44,7 +52,7 @@ pitch-control-anti-windup/
 ├── README.md
 ├── src/
 │   ├── pid_linear_design.m      Q1.1-1.2: margins, closed-loop poles, step response (schema2.slx)
-│   └── anti_windup_analysis.m   Main script: PID check, 4-gain PID, describing function, kaw tuning
+│   └── anti_windup_analysis.m   Main script: PID check, 4-gain PID, kc sweep, describing function, kaw tuning, simulations
 ├── models/
 │   ├── schema2.slx              L(s) = C(s)Sigma(s) in unity feedback (uses tau)
 │   ├── WindUP_1.slx             Open-loop actuator + pitch dynamics (reference, not used by scripts)
@@ -85,13 +93,35 @@ Each script adds `models/` to the path itself and defines all workspace variable
 - The saturation limits the rate of the actuator that drives the elevator deflection.
 - For a step $\theta_c = 0.8$ the actuator saturates (`sys2.slx`: saturated actuator output overlaid on the command).
 - From the linear part $G(s)$, the first-harmonic method gives the limit-cycle frequency $\omega_c$. The predicted period $2\pi/\omega_c$ matches the period measured on the actuator scope. The script prints $\omega_c$ and $2\pi/\omega_c$.
+- The script also prints the equivalent saturation gain $N = -1/\operatorname{Re}G(j\omega_c)$ and the predicted limit-cycle amplitude without anti-windup. It uses the same formula $x_0 = 4L/(\pi N)$ as the $k_{aw}$ study and, as a check, the exact describing function of the saturation. $x_0$ is the amplitude at the saturation input, i.e. the actuator rate demand $10(\delta_c - \delta_r)$.
+- With `RUN_SIMULATIONS = true`, `sys2.slx` is simulated for $\theta_c \in \{0.2, 0.5, 0.7, 0.8, 0.9\}$ and the $\theta$ responses are overlaid (Q2.2).
 
 **Anti-windup**
+- The Nyquist plots of the linear part seen by the saturation are drawn for negative and positive $k_{aw}$ (Q3.2).
 - $k_{aw}$ is varied to make $x_0$ as large as possible, which enlarges the stability domain.
 - The optimal anti-windup gain is **$k_{aw} \approx 0.3$**, which gives the largest $x_0$. The script prints the optimum found on the grid $k_{aw} \in [0.2, 0.8]$.
 - Larger gains (e.g. $k_{aw} = 2$) give better time-domain performance even though their $x_0$ is smaller. The student's interpretation is that, for a system of order greater than 2, the limit-cycle amplitude alone does not characterise the stability domain: large-amplitude trajectories can still come back towards the origin. The describing-function estimate is therefore only indicative.
 - With higher anti-windup gains, larger input steps can be applied.
 - A more rigorous analysis of the stability domain would rely on Lyapunov methods.
+- With `RUN_SIMULATIONS = true`, `sys4.slx` is simulated for $k_{aw} \in \{0, k_{aw,opt}, 2\}$ and $\theta_c \in \{0.8, 1, 1.2\}$ (Q3.4). $k_{aw} = 0$ reproduces the loop without anti-windup.
+
+**How the simulation loops work.** Both models save their root Outports (`SaveOutput` on, Dataset format). `Out1` is $\theta$ (and `Out2` is $q$ in `sys4`). The script reads them with `simOut = sim(model, 'ReturnWorkspaceOutputs', 'on')`. The actuator signals ($\delta_r$ and the saturated rate) are only wired to Scope blocks, so you must open the scopes to see them. The step amplitude is a literal in each Step block. The script changes it with `set_param` on the loaded model, restores it afterwards and never saves the `.slx` files.
+
+## Scope
+
+**Covered by the scripts**
+- Q1.1 to Q1.3: margins, closed-loop poles, step response, 4-gain implementation (`linmod` on `sys1`).
+- Q1.4: $k_c$ sweep on the linear closed loop (transfer functions), poles vs zeros, overshoot.
+- Q2.2: time simulations of the saturated loop for several step amplitudes (Simulink, optional flag).
+- Q2.3 and Q2.4: Nyquist plot of $G(s)$, limit-cycle frequency, period and predicted amplitude.
+- Q3.1 to Q3.3: analysis model, Nyquist plots for negative and positive $k_{aw}$, $N(k_{aw})$ and $x_0(k_{aw})$ curves, optimal $k_{aw}$.
+- Q3.4: time simulations with and without anti-windup and for several $k_{aw}$ (Simulink, optional flag).
+
+**Not covered**
+- The written justifications and comments asked by the assignment (Q2.1, the "comment" items, and the comparison of the predicted and simulated limit cycles in Q2.4) are not written in the repository. The Results section above summarises the student's conclusions.
+- All time-domain results need Simulink: set `RUN_SIMULATIONS = true` and run the script in MATLAB. No simulation output is stored in this repository, apart from the two scope exports in `figures/`.
+- The actuator rate and deflection are not logged by the models (Scope blocks only), so the scripts do not plot them.
+- The limit-cycle amplitude comes from the first-harmonic method, which is an approximation. It is not checked against a measured amplitude.
 
 ## Files provided by the course
 

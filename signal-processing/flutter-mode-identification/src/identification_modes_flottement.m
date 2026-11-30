@@ -19,18 +19,24 @@
 %
 % Entrées :
 %   ../data/DataBE2.mat : modèle d'état continu de référence sysref5 (ss).
-%   Paramètres de la méthode de Welch réglables en section 2.3 : longueur
-%   des segments N, fenêtre de pondération WP, recouvrement R, présence du
-%   bruit de mesure (avecBruitMesure).
+%   Paramètres de la méthode de Welch réglables en tête de script : liste
+%   des cas d'étude casEtude ({N, fenêtre, recouvrement}, dont le
+%   périodogramme simple N = nt), cas par défaut casDefaut, option
+%   executerTousLesCas, présence du bruit de mesure (avecBruitMesure) et
+%   nombre de tirages nTirages.
 %
 % Sorties :
-%   figures (signaux temporels, autocorrélation, DSP, gain et phase) et
-%   affichage dans la console de la puissance de la sinusoïde et des
-%   variances de sortie mesurée et théorique.
+%   figures (signaux temporels, autocorrélation, DSP, moyenne et écart
+%   type du périodogramme pour nt = 512 et nt = 64, gain et phase, une
+%   figure par cas d'étude de la méthode de Welch) et affichage dans la
+%   console de la variance lue sur l'autocorrélation, de la puissance de
+%   la sinusoïde, des variances de sortie mesurée et théorique et du cas
+%   d'étude en cours.
 %
 % Utilisation :
 %   exécuter le script depuis n'importe quel répertoire (les chemins sont
 %   relatifs à l'emplacement du script).
+%   MATLAB R2018b ou plus récent (sgtitle).
 %   Boîtes à outils : Signal Processing Toolbox (xcorr, hanning),
 %   Control System Toolbox (c2d, lsim, dlyap, freqresp).
 %   Fonctions fournies par le cours (../lib) : defplot, tlabel.
@@ -41,6 +47,43 @@ clear; close all; clc;
 racine = fileparts(fileparts(mfilename('fullpath')));
 addpath(fullfile(racine,'lib'));
 addpath(fullfile(racine,'data'));
+
+%% Paramètres de l'étude paramétrique de la méthode de Welch (sections 2.3 à 2.5)
+% Chaque cas est défini par {N, fenêtre, taux de recouvrement} :
+%   N       : nombre de points du périodogramme de base (longueur des
+%             segments) ; [] signifie N = nt (périodogramme simple, une
+%             seule fenêtre couvrant tout l'enregistrement) ;
+%   fenêtre : 'hanning' ou 'rectangulaire' ;
+%   taux    : recouvrement R exprimé en fraction de N (0, 0.5 ou 0.8).
+casEtude = { ...
+    {[],   'rectangulaire', 0  }, ...  % 1 : périodogramme simple (référence)
+    {2048, 'rectangulaire', 0  }, ...  % 2 : effet de la fenêtre
+    {2048, 'hanning',       0  }, ...  % 3
+    {2048, 'hanning',       0.5}, ...  % 4 : effet du recouvrement
+    {2048, 'hanning',       0.8}, ...  % 5
+    {4096, 'hanning',       0.5}, ...  % 6 : effet de N
+    {8192, 'hanning',       0.5}, ...  % 7
+    {8192, 'hanning',       0.8}  ...  % 8 : meilleur compromis du compte rendu
+    };
+
+% Cas exécuté par défaut (meilleur compromis : N = 8192, R = 80 %, Hanning)
+casDefaut = 8;
+
+% true : exécuter tous les cas (une figure par cas, durée plus longue) ;
+% false : exécuter uniquement le cas par défaut
+executerTousLesCas = false;
+
+% Présence du bruit de mesure (S/B = 5 en amplitude, section 2.5)
+avecBruitMesure = true;
+
+% Nombre de tirages aléatoires indépendants par cas
+nTirages = 100;
+
+if executerTousLesCas
+    listeCasExecutes = 1:numel(casEtude);
+else
+    listeCasExecutes = casDefaut;
+end
 
 %% 1 Analyse spectrale par la technique du périodogramme
 
@@ -76,6 +119,10 @@ plot((-(nt-1):nt-1)*dt, phi/nt);
 title("Fonction d'autocorrélation du bruit");
 xlabel('\tau (s)');
 ylabel('R_u(\tau)');
+
+% Variance lue au décalage nul (élément nt de phi) et valeur théorique
+var_lue = phi(nt)/nt;
+fprintf('Variance lue sur l''autocorrélation (décalage nul) : %.4f (théorie : 2)\n', var_lue);
 
 %% 1.2 Périodogramme d'un signal sinusoïdal non bruité
 w  = 2.4;                 % fréquence de la sinusoïde (Hz)
@@ -123,41 +170,50 @@ xlabel('f (Hz)');
 ylabel('DSP');
 
 %% Évaluation statistique du périodogramme sur 500 simulations
-% Nombre de points (deux cas étudiés dans le compte rendu : 64 et 512)
-nt = 512;
-%nt = 64;
+% Les deux cas demandés par l'énoncé (nt = 512 puis nt = 64 points) sont
+% traités successivement dans une boucle ; chaque cas produit une figure
+% (moyenne et écart type du périodogramme).
+listeNt     = [512 64];   % nombres de points étudiés
+nSimulations = 500;       % nombre de réalisations du bruit blanc
 
-T = 0:dt:(nt-1)*dt;
+for nt = listeNt
 
-Phin = zeros(500,nt);
+    T = 0:dt:(nt-1)*dt;
 
-for i = 1:500
-    u = sin(2*pi*2.4*T') + sqrt(2)*randn(nt,1);
+    Phin = zeros(nSimulations,nt);
 
-    U   = fft(u);
-    U   = [U(nt/2+1:nt); U(1:nt/2)];
-    Phi = (dt/nt)*abs(U).^2;
+    for i = 1:nSimulations
+        u = sin(2*pi*2.4*T') + sqrt(2)*randn(nt,1);
 
-    Phin(i,:) = Phi';
+        U   = fft(u);
+        U   = [U(nt/2+1:nt); U(1:nt/2)];
+        Phi = (dt/nt)*abs(U).^2;
+
+        Phin(i,:) = Phi';
+    end
+
+    f = (-nt/2:nt/2-1)/nt/dt;
+
+    % Moyenne et écart type de la DSP (sur les simulations)
+    Phim = mean(Phin,1);
+    Phiv = std(Phin,0,1);
+
+    figure
+
+    % Tracé de la moyenne de la DSP
+    subplot(2,1,1)
+    plot(f, Phim);
+    title(sprintf('Moyenne du périodogramme (%d simulations, nt = %d)', nSimulations, nt));
+    xlabel('f (Hz)');
+    ylabel('DSP');
+
+    % Tracé de l'écart type de la DSP
+    subplot(2,1,2)
+    plot(f, Phiv);
+    title(sprintf('Écart type du périodogramme (%d simulations, nt = %d)', nSimulations, nt));
+    xlabel('f (Hz)');
+    ylabel('DSP');
 end
-
-f = (-nt/2:nt/2-1)/nt/dt;
-
-% Tracé de la moyenne de la DSP (moyenne sur les simulations)
-Phim = mean(Phin,1);
-
-figure
-plot(f, Phim);
-title(sprintf('Moyenne du périodogramme (500 simulations, nt = %d)', nt));
-xlabel('f (Hz)');
-
-% Tracé de l'écart type de la DSP
-Phiv = std(Phin,0,1);
-
-figure
-plot(f, Phiv);
-title(sprintf('Écart type du périodogramme (500 simulations, nt = %d)', nt));
-xlabel('f (Hz)');
 
 %% 2 Identification des modes de flottement par une méthode spectrale
 
@@ -245,123 +301,145 @@ ylabel('Phase (°)');
 xlabel('f (Hz)');
 
 %% 2.3 Estimation spectrale de la fonction de transfert par la méthode de Welch
-% Les estimées de chaque tirage sont superposées (en cyan) sur la figure
-% de la section 2.2.
+% Les paramètres de la méthode de Welch sont définis par les cas d'étude
+% de la section « Paramètres de l'étude paramétrique » en tête de script.
+% Chaque cas exécuté produit une figure : les estimées de chaque tirage
+% (en cyan), le modèle de référence (en rouge) et l'estimée moyenne (en
+% bleu), avec le nombre de fenêtres utilisées par la méthode de Welch.
 
-% Paramètres de la méthode de Welch (sections 2.4 et 2.5 du compte rendu)
-% Nombre de points du périodogramme de base (longueur des segments)
-N = 2048;
-%N = 4096;
-%N = 8192;
+% Nombre de points d'un enregistrement de 128 s à 128 Hz
+ntMesure = length(0:dt:128);
 
-% Pondération de Hanning (ou fenêtre rectangulaire)
-WP = hanning(N);
-%WP = rectwin(N);
+for c = listeCasExecutes
 
-% Nombre de points de recouvrement
-R = 0;
-%R = round(0.5*N);
-%R = round(0.8*N);
+    % Lecture des paramètres du cas courant
+    parametresCas = casEtude{c};
+    [N, nomFenetre, tauxR] = parametresCas{:};
+    if isempty(N)
+        N = ntMesure;   % périodogramme simple : une seule fenêtre de nt points
+    end
 
-% Présence du bruit de mesure (S/B = 5)
-avecBruitMesure = true;
+    % Fenêtre de pondération (Hanning ou rectangulaire)
+    if strcmpi(nomFenetre, 'hanning')
+        WP = hanning(N);
+    else
+        WP = ones(N,1);
+    end
 
-nTirages = 100;
-hfreqs = [];    % estimées de la fonction de transfert (une ligne par tirage)
+    % Nombre de points de recouvrement
+    R = round(tauxR*N);
 
-% Boucle sur les tirages aléatoires
-for k = 1:nTirages
-
-    % Simulation des mesures
-    T  = 0:dt:128;
-    nt = length(T);
-
-    % Sollicitation bruit pseudo-blanc, densité spectrale = 1
-    U = randn(nt,1)/sqrt(dt);
-
-    % Réponse du modèle de référence
-    Y = lsim(sysrefd,U,T);
-
-    % Simulation du bruit de mesure : bruit pseudo-blanc, S/B = 5
-    % (écart type du bruit = écart type théorique de la sortie / 5)
+    % Description du cas (titre de la figure et affichage console)
+    descriptionCas = sprintf('Cas %d : N = %d, fenêtre %s, recouvrement %d %%', ...
+                             c, N, nomFenetre, round(100*tauxR));
     if avecBruitMesure
-        Y = Y + sqrt(Py/25)*randn(nt,1);
+        descriptionCas = [descriptionCas, ', avec bruit de mesure (S/B = 5)'];
+    else
+        descriptionCas = [descriptionCas, ', sans bruit de mesure'];
+    end
+    fprintf('%s\n', descriptionCas);
+
+    hfreqs = [];    % estimées de la fonction de transfert (une ligne par tirage)
+
+    figure
+
+    % Boucle sur les tirages aléatoires
+    for k = 1:nTirages
+
+        % Simulation des mesures
+        T  = 0:dt:128;
+        nt = length(T);
+
+        % Sollicitation bruit pseudo-blanc, densité spectrale = 1
+        U = randn(nt,1)/sqrt(dt);
+
+        % Réponse du modèle de référence
+        Y = lsim(sysrefd,U,T);
+
+        % Simulation du bruit de mesure : bruit pseudo-blanc, S/B = 5
+        % (écart type du bruit = écart type théorique de la sortie / 5)
+        if avecBruitMesure
+            Y = Y + sqrt(Py/25)*randn(nt,1);
+        end
+
+        % Méthode de Welch
+        % Indices des points dans la fenêtre glissante
+        ij = 1:N;
+
+        PUU = zeros(N,1);
+        PUY = zeros(N,1);
+
+        % Facteur de normalisation de la fenêtre de pondération
+        UU = sum(WP.^2)/length(WP);
+
+        while 1
+            % Périodogramme des points d'indice ij situés dans la fenêtre glissante
+            % Transformée de Fourier de l'entrée pondérée
+            FU = fft(U(ij).*WP);
+
+            % Transformée de Fourier de la sortie pondérée
+            FY = fft(Y(ij).*WP);
+
+            % Densité spectrale de l'entrée
+            PUU = PUU + abs(FU).^2*dt/(N*UU);
+
+            % Densité spectrale croisée entrée-sortie
+            PUY = PUY + (conj(FU).*FY)*dt/(N*UU);
+
+            % Déplacement des points de la fenêtre glissante
+            ij = ij + N - R;
+
+            % Fin du moyennage des périodogrammes lorsque tous les points ont
+            % été traités
+            if max(ij) > nt, break; end
+        end
+
+        % Estimation spectrale (identification non paramétrique) de la
+        % fonction de transfert
+        Hfreq = PUY./PUU;
+
+        % Fréquences des points de la fonction de transfert (de 0 à 1/dt)
+        Freq = (0:N-1)/dt/N;
+
+        % Sélection des points situés dans la bande de fréquence d'analyse
+        Jlim  = find(Flim(1) <= Freq & Freq <= Flim(2));
+        freq  = Freq(Jlim);
+        hfreq = Hfreq(Jlim);
+
+        hfreqs(k,:) = hfreq.'; %#ok<AGROW>
+
+        % Tracé du gain de l'estimée de la fonction de transfert
+        defplot(2,1,1,1)
+        plot(freq,abs(hfreq),'c');
+        hold on
+
+        % Tracé de la phase de l'estimée de la fonction de transfert
+        defplot(2,1,2,1)
+        plot(freq,180/pi*unwrap(angle(hfreq)),'c');
+        hold on
     end
 
-    % Méthode de Welch
-    % Indices des points dans la fenêtre glissante
-    ij = 1:N;
-
-    PUU = zeros(N,1);
-    PUY = zeros(N,1);
-
-    % Facteur de normalisation de la fenêtre de pondération
-    UU = sum(WP.^2)/length(WP);
-
-    while 1
-        % Périodogramme des points d'indice ij situés dans la fenêtre glissante
-        % Transformée de Fourier de l'entrée pondérée
-        FU = fft(U(ij).*WP);
-
-        % Transformée de Fourier de la sortie pondérée
-        FY = fft(Y(ij).*WP);
-
-        % Densité spectrale de l'entrée
-        PUU = PUU + abs(FU).^2*dt/(N*UU);
-
-        % Densité spectrale croisée entrée-sortie
-        PUY = PUY + (conj(FU).*FY)*dt/(N*UU);
-
-        % Déplacement des points de la fenêtre glissante
-        ij = ij + N - R;
-
-        % Fin du moyennage des périodogrammes lorsque tous les points ont
-        % été traités
-        if max(ij) > nt, break; end
-    end
-
-    % Estimation spectrale (identification non paramétrique) de la
-    % fonction de transfert
-    Hfreq = PUY./PUU;
-
-    % Fréquences des points de la fonction de transfert (de 0 à 1/dt)
-    Freq = (0:N-1)/dt/N;
-
-    % Sélection des points situés dans la bande de fréquence d'analyse
-    Jlim  = find(Flim(1) <= Freq & Freq <= Flim(2));
-    freq  = Freq(Jlim);
-    hfreq = Hfreq(Jlim);
-
-    hfreqs(k,:) = hfreq.'; %#ok<AGROW>
-
-    % Tracé du gain de l'estimée de la fonction de transfert
+    % Tracé du gain du modèle de référence et de l'estimée moyenne
     defplot(2,1,1,1)
-    plot(freq,abs(hfreq),'c');
+    plot(freq0,gainsysd,'r')
     hold on
+    plot(freq,abs(mean(hfreqs,1)),'b')
+    ylabel('Gain');
+    tlabel('r','Modèle de référence',0,0.8);
+    tlabel('b','Estimée moyenne',0,0.4);
 
-    % Tracé de la phase de l'estimée de la fonction de transfert
+    % Écriture du nombre de fenêtres de la méthode de Welch
+    Pf = floor((nt-N)/(N-R)) + 1;
+    text(0.75,0.8,['Nombre de fenêtres = ',num2str(Pf)],'Units','normalized');
+
+    % Tracé de la phase du modèle de référence et de l'estimée moyenne
     defplot(2,1,2,1)
-    plot(freq,180/pi*unwrap(angle(hfreq)),'c');
+    plot(freq0,phasesysd,'r')
     hold on
+    plot(freq,180/pi*unwrap(angle(mean(hfreqs,1))),'b')
+    ylabel('Phase (°)');
+    xlabel('f (Hz)');
+
+    % Titre général de la figure (description du cas)
+    sgtitle(descriptionCas);
 end
-
-% Tracé du gain du modèle de référence et de l'estimée moyenne
-defplot(2,1,1,1)
-plot(freq0,gainsysd,'r')
-hold on
-plot(freq,abs(mean(hfreqs,1)),'b')
-ylabel('Gain');
-tlabel('r','Modèle de référence',0,0.8);
-tlabel('b','Estimée moyenne',0,0.4);
-
-% Écriture du nombre de fenêtres de la méthode de Welch
-Pf = floor((nt-N)/(N-R)) + 1;
-text(0.75,0.8,['Nombre de fenêtres = ',num2str(Pf)],'Units','normalized');
-
-% Tracé de la phase du modèle de référence et de l'estimée moyenne
-defplot(2,1,2,1)
-plot(freq0,phasesysd,'r')
-hold on
-plot(freq,180/pi*unwrap(angle(mean(hfreqs,1))),'b')
-ylabel('Phase (°)');
-xlabel('f (Hz)');

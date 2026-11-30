@@ -17,6 +17,9 @@
 % Outputs
 %   Figure 1: 3D view of the IMU (estimated and true attitude) and Euler
 %   angles (estimated vs. true) over time.
+%   Figure 2 (simulation only): estimated vs. true angles and error, with
+%   the RMSE printed in the command window.
+%   Figure 3: estimated gyro bias over time (final value printed).
 %   Workspace: obs, xtrue, xhat (estimated state history, rows 5:7 = biases).
 %
 % How to run
@@ -145,3 +148,39 @@ while ii < nSamples && ishghandle(thg_est)
     update3D;
 end
 imu411('close');
+
+%% ERROR WITH RESPECT TO THE SIMULATED TRUTH
+% RMSE of yaw, pitch, roll and of the total attitude error angle, printed in the
+% command window, and a new figure with the estimate vs. the truth and the
+% error over time (see lib/attitude_error_report.m). Only meaningful in
+% simulation mode: on the real IMU no true attitude is available.
+if useSimulation
+    attErr = attitude_error_report(obs, xtrue, xhat, '3D', mfilename);
+end
+
+%% ESTIMATED GYROMETER BIAS
+% Rows 5:7 of xhat hold the bias states [bx by bz] in deg/s. In the
+% simulated data sets the gyrometer readings are the true body rates plus
+% zero-mean white noise added by imu411 (no bias), so in simulation the
+% estimates should stay close to zero. A constant offset added to d(2:4)
+% (or the real IMU) is needed to see the bias being estimated.
+if ~isempty(xhat)
+    tb = obs(1, :) - obs(1, 1);
+    figure('Name', [mfilename ': gyro bias'], 'NumberTitle', 'off');
+    plot(tb, xhat(5, :), 'r', tb, xhat(6, :), 'g', tb, xhat(7, :), 'b');
+    hold on;
+    if useSimulation
+        plot(tb, zeros(size(tb)), 'k--');   % true bias of the simulated data
+        legend({'b_x', 'b_y', 'b_z', 'true bias (simulation: 0)'}, 'Location', 'best');
+    else
+        legend({'b_x', 'b_y', 'b_z'}, 'Location', 'best');
+    end
+    grid on;
+    xlabel('time [s]');
+    ylabel('gyro bias [deg/s]');
+    title('Estimated gyrometer bias');
+    fprintf('\n%s: final estimated gyro bias [deg/s]: bx = %+.4f, by = %+.4f, bz = %+.4f\n', ...
+        mfilename, xhat(5, end), xhat(6, end), xhat(7, end));
+    fprintf('  (initial value from the calibration GYR0: %+.4f, %+.4f, %+.4f)\n', ...
+        GYR0(1), GYR0(2), GYR0(3));
+end

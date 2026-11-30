@@ -16,6 +16,8 @@
 % Outputs
 %   Figure 1: 3D view of the IMU (estimated and true attitude) and Euler
 %   angles (estimated vs. true) over time.
+%   Figure 2 (simulation only): estimated vs. true angles and error, with
+%   the RMSE printed in the command window.
 %   Workspace: obs, xtrue, xhat (estimated quaternion history).
 %
 % How to run
@@ -129,3 +131,12 @@ while ii < nSamples && ishghandle(thg_est)
     update3D;
 end
 imu411('close');
+
+%% ERROR WITH RESPECT TO THE SIMULATED TRUTH
+% RMSE of yaw, pitch, roll and of the total attitude error angle, printed in the
+% command window, and a new figure with the estimate vs. the truth and the
+% error over time (see lib/attitude_error_report.m). Only meaningful in
+% simulation mode: on the real IMU no true attitude is available.
+if useSimulation
+    attErr = attitude_error_report(obs, xtrue, xhat, '3D', mfilename);
+end

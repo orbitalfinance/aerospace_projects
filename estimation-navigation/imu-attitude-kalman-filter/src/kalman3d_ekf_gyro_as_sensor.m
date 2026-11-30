@@ -18,6 +18,8 @@
 % Outputs
 %   Figure 1: 3D view of the IMU (estimated and true attitude) and Euler
 %   angles (estimated vs. true) over time.
+%   Figure 2 (simulation only): estimated vs. true angles and error, with
+%   the RMSE printed in the command window.
 %   Workspace: obs, xtrue, xhat (estimated state history).
 %
 % How to run
@@ -51,11 +53,16 @@ launch3D;
 %% Attitude estimation
 qa = 0.0001;                    % Process noise
 ra = 0.000001;                  % Accelerometer measurement noise
-% Magnetometer and gyrometer noises: large values = these sensors are
-% almost ignored (tuning experiment). The calibrated values would be
-% MAGVAR(1:3) and deg2rad(1)^2*GYRVAR(1:3).
-rm = (10e5)*ones(1,3);
-rg = (10e5)*ones(1,3);
+% Magnetometer and gyrometer noises: calibrated variances from
+% runcalibration. The gyro variance is converted from (deg/s)^2 to
+% (rad/s)^2 because the gyro measurement is used in rad/s.
+rm = MAGVAR(1:3)';                    % [gauss^2]
+rg = deg2rad(1)^2*GYRVAR(1:3)';       % [(rad/s)^2]
+% Former tuning experiment: very large values, so that the magnetometer
+% and the gyrometer are almost ignored (accelerometer-only behaviour, yaw
+% not observable). Uncomment to reproduce it:
+% rm = (10e5)*ones(1,3);
+% rg = (10e5)*ones(1,3);
 Q = diag([qa qa qa qa qa qa qa]);
 R = diag([ra ra ra rm(1) rm(2) rm(3) rg(1) rg(2) rg(3)]);
 X = [1 0 0 0 0 0 0]';           % State: quaternion + p,q,r
@@ -153,3 +160,12 @@ while ii < nSamples && ishghandle(thg_est)
     update3D;
 end
 imu411('close');
+
+%% ERROR WITH RESPECT TO THE SIMULATED TRUTH
+% RMSE of yaw, pitch, roll and of the total attitude error angle, printed in the
+% command window, and a new figure with the estimate vs. the truth and the
+% error over time (see lib/attitude_error_report.m). Only meaningful in
+% simulation mode: on the real IMU no true attitude is available.
+if useSimulation
+    attErr = attitude_error_report(obs, xtrue, xhat, '3D', mfilename);
+end

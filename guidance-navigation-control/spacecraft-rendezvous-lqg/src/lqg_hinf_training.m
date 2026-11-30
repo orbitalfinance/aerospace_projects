@@ -46,7 +46,7 @@ D = zeros(2);
 Kc = lqr(A, B, Q, R, 0);       % last argument: cross-weighting matrix N = 0
 damp(A - B*Kc)
 BO = ss(A, B, Kc, 0);
-marge_module = 1/hinfnorm(inv(eye(2) + BO))   % multivariable modulus margin = 1/||S||inf
+marge_module = 1/norm(inv(eye(2) + BO), Inf)   % multivariable modulus margin = 1/||S||inf
 
 % Single-loop margins: loop opened on z (x-channel closed)
 BFx = feedback(BO, 1, 2, 2);   % feedback() applies the minus sign itself
@@ -86,7 +86,7 @@ BFz_lqg = feedback(BOlqg, 1, 1, 1);
 allmargin(BFz_lqg(2,2))
 figure; margin(BFz_lqg(2,2)); grid on;
 
-mmodule = 1/hinfnorm(inv(eye(2) + BOlqg))
+mmodule = 1/norm(inv(eye(2) + BOlqg), Inf)
 
 figure; bode(Klqg); grid on;
 

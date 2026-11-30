@@ -22,16 +22,19 @@
 %   Paramètres de la méthode de Welch réglables en tête de script : liste
 %   des cas d'étude casEtude ({N, fenêtre, recouvrement}, dont le
 %   périodogramme simple N = nt), cas par défaut casDefaut, option
-%   executerTousLesCas, présence du bruit de mesure (avecBruitMesure) et
-%   nombre de tirages nTirages.
+%   executerTousLesCas, présence du bruit de mesure (listeBruitMesure),
+%   nombre de tirages nTirages et export des figures (sauverFigures).
 %
 % Sorties :
 %   figures (signaux temporels, autocorrélation, DSP, moyenne et écart
 %   type du périodogramme pour nt = 512 et nt = 64, gain et phase, une
 %   figure par cas d'étude de la méthode de Welch) et affichage dans la
 %   console de la variance lue sur l'autocorrélation, de la puissance de
-%   la sinusoïde, des variances de sortie mesurée et théorique et du cas
-%   d'étude en cours.
+%   la sinusoïde, des statistiques du périodogramme, des variances de
+%   sortie mesurée et théorique, puis, pour chaque cas d'étude de la
+%   méthode de Welch, du biais et de l'écart type de l'estimée de la
+%   fonction de transfert (tableau récapitulatif et figure de synthèse
+%   lorsque plusieurs cas sont exécutés).
 %
 % Utilisation :
 %   exécuter le script depuis n'importe quel répertoire (les chemins sont
@@ -39,9 +42,15 @@
 %   MATLAB R2018b ou plus récent (sgtitle).
 %   Boîtes à outils : Signal Processing Toolbox (xcorr, hanning),
 %   Control System Toolbox (c2d, lsim, dlyap, freqresp).
-%   Fonctions fournies par le cours (../lib) : defplot, tlabel.
+%   Fonction fournie par le cours (../lib) : defplot.
 
 clear; close all; clc;
+
+% Graine du générateur aléatoire : résultats reproductibles
+rng(1);
+
+% true : export des figures principales (PNG) dans ../figures
+sauverFigures = false;
 
 % Chemins relatifs à l'emplacement du script
 racine = fileparts(fileparts(mfilename('fullpath')));
@@ -73,8 +82,10 @@ casDefaut = 8;
 % false : exécuter uniquement le cas par défaut
 executerTousLesCas = false;
 
-% Présence du bruit de mesure (S/B = 5 en amplitude, section 2.5)
-avecBruitMesure = true;
+% Présence du bruit de mesure (S/B = 5 en amplitude, section 2.5) :
+% chaque cas est exécuté pour chaque valeur de la liste
+% (false : sans bruit de mesure, section 2.4 ; true : avec bruit, section 2.5)
+listeBruitMesure = [false true];
 
 % Nombre de tirages aléatoires indépendants par cas
 nTirages = 100;
@@ -123,6 +134,9 @@ ylabel('R_u(\tau)');
 % Variance lue au décalage nul (élément nt de phi) et valeur théorique
 var_lue = phi(nt)/nt;
 fprintf('Variance lue sur l''autocorrélation (décalage nul) : %.4f (théorie : 2)\n', var_lue);
+fprintf('Autocorrélation hors décalage nul : max |R_u| = %.4f (théorie : 0, écart type ~ 2/sqrt(nt) = %.4f)\n', ...
+        max(abs(phi([1:nt-1 nt+1:end])))/nt, 2/sqrt(nt));
+figAutocorr = gcf;
 
 %% 1.2 Périodogramme d'un signal sinusoïdal non bruité
 w  = 2.4;                 % fréquence de la sinusoïde (Hz)
@@ -144,6 +158,10 @@ ylabel('DSP');
 % Puissance du signal (valeur théorique A^2/2 = 0,5)
 Pu = trapz(f,Phi);
 fprintf('Puissance de la sinusoïde : %.4f (théorie : 0.5)\n', Pu);
+[~, iMax] = max(Phi);
+fprintf('Pics du périodogramme en f = +/- %.3f Hz (résolution 1/(nt*dt) = %.4f Hz)\n', ...
+        abs(f(iMax)), 1/(nt*dt));
+figSinus = gcf;
 
 %% 1.3 Périodogramme d'un signal sinusoïdal bruité
 u = u1 + u2;
@@ -175,6 +193,7 @@ ylabel('DSP');
 % (moyenne et écart type du périodogramme).
 listeNt     = [512 64];   % nombres de points étudiés
 nSimulations = 500;       % nombre de réalisations du bruit blanc
+figStat     = gobjects(1, numel(listeNt));
 
 for nt = listeNt
 
@@ -198,11 +217,22 @@ for nt = listeNt
     Phim = mean(Phin,1);
     Phiv = std(Phin,0,1);
 
-    figure
+    % Statistiques chiffrées : points de bruit seul (|f| < 2 Hz, loin de
+    % la raie) et point le plus proche de la raie à 2,4 Hz.
+    % Théorie pour le bruit blanc : moyenne = écart type = sigma^2*dt = 0,2
+    iBruit = abs(f) < 2;
+    [~, iRaie] = min(abs(f - 2.4));
+    fprintf(['nt = %3d : bruit seul, moyenne = %.3f, écart type = %.3f (théorie 0.2 et 0.2) ; ' ...
+             'raie (f = %.3f Hz), moyenne = %.3f, écart type = %.3f\n'], ...
+            nt, mean(Phim(iBruit)), mean(Phiv(iBruit)), f(iRaie), Phim(iRaie), Phiv(iRaie));
+
+    figStat(nt == listeNt) = figure;
 
     % Tracé de la moyenne de la DSP
     subplot(2,1,1)
     plot(f, Phim);
+    hold on
+    yline(2*dt, '--r', 'Bruit : \sigma^2\Deltat = 0,2', 'LabelHorizontalAlignment', 'left');
     title(sprintf('Moyenne du périodogramme (%d simulations, nt = %d)', nSimulations, nt));
     xlabel('f (Hz)');
     ylabel('DSP');
@@ -264,7 +294,9 @@ sigy2 = var(Y);
 P  = dlyap(sysrefd.a, sysrefd.b*sysrefd.b'/dt);
 Py = sysrefd.c*P*sysrefd.c' + sysrefd.d*(1/dt)*sysrefd.d';
 
-fprintf('Variance de la sortie : mesurée = %.2f, théorique = %.2f\n', sigy2, Py);
+fprintf('Variance de la sortie : mesurée = %.2f, théorique = %.2f (écart relatif %.1f %%)\n', ...
+        sigy2, Py, 100*(sigy2-Py)/Py);
+figReponse = gcf;
 
 %% 2.2 Gain et phase de la fonction de transfert du modèle de référence
 % Bande de fréquence d'analyse (Hz)
@@ -284,6 +316,14 @@ gainsysd = abs(tfsysd);
 % Phase de la fonction de transfert (en degrés)
 phasesysd = 180/pi * unwrap(angle(tfsysd));
 
+% Modes du modèle de référence (fréquences propres et amortissements)
+[wn, zeta] = damp(sysrefc);
+modes = unique(round([wn/(2*pi), zeta], 6), 'rows');
+fprintf('Modes du modèle de référence :\n');
+for i = 1:size(modes,1)
+    fprintf('   f = %.3f Hz, amortissement = %.4f\n', modes(i,1), modes(i,2));
+end
+
 figure
 
 % Tracé du gain de la fonction de transfert (échelle linéaire)
@@ -299,6 +339,7 @@ plot(freq0,phasesysd,'r')
 hold on
 ylabel('Phase (°)');
 xlabel('f (Hz)');
+figReference = gcf;
 
 %% 2.3 Estimation spectrale de la fonction de transfert par la méthode de Welch
 % Les paramètres de la méthode de Welch sont définis par les cas d'étude
@@ -310,6 +351,12 @@ xlabel('f (Hz)');
 % Nombre de points d'un enregistrement de 128 s à 128 Hz
 ntMesure = length(0:dt:128);
 
+% Tableau des résultats : une ligne par couple (cas, bruit de mesure)
+resultats = [];
+figWelch  = gobjects(0);
+nomsWelch = {};
+
+for avecBruitMesure = listeBruitMesure
 for c = listeCasExecutes
 
     % Lecture des paramètres du cas courant
@@ -341,7 +388,7 @@ for c = listeCasExecutes
 
     hfreqs = [];    % estimées de la fonction de transfert (une ligne par tirage)
 
-    figure
+    figure('Position', [100 100 900 650])
 
     % Boucle sur les tirages aléatoires
     for k = 1:nTirages
@@ -408,38 +455,133 @@ for c = listeCasExecutes
 
         hfreqs(k,:) = hfreq.'; %#ok<AGROW>
 
+        % Réponse du modèle de référence aux fréquences estimées (calculée
+        % une seule fois par cas) et sa phase continue (rad)
+        if k == 1
+            href    = squeeze(freqresp(sysrefd, 2*pi*freq)).';
+            phiRef  = unwrap(angle(href));
+        end
+
         % Tracé du gain de l'estimée de la fonction de transfert
         defplot(2,1,1,1)
-        plot(freq,abs(hfreq),'c');
+        hTirage = plot(freq,abs(hfreq),'c');
         hold on
 
         % Tracé de la phase de l'estimée de la fonction de transfert
+        % La phase n'est définie qu'à 360° près : chaque estimée est tracée
+        % avec la détermination la plus proche de la phase de référence
+        % (un unwrap tirage par tirage crée des sauts de 360° près de
+        % l'antirésonance à 1,55 Hz, où le gain est presque nul)
         defplot(2,1,2,1)
-        plot(freq,180/pi*unwrap(angle(hfreq)),'c');
+        plot(freq,180/pi*(phiRef + angle(hfreq.'./href)),'c');
         hold on
     end
 
-    % Tracé du gain du modèle de référence et de l'estimée moyenne
+    % Tracé du gain de l'estimée moyenne et du modèle de référence (tracé
+    % en dernier, en pointillés, pour rester visible)
     defplot(2,1,1,1)
-    plot(freq0,gainsysd,'r')
+    hMoy = plot(freq,abs(mean(hfreqs,1)),'b','LineWidth',1.2);
     hold on
-    plot(freq,abs(mean(hfreqs,1)),'b')
+    hRef = plot(freq0,gainsysd,'r--','LineWidth',1.2);
     ylabel('Gain');
-    tlabel('r','Modèle de référence',0,0.8);
-    tlabel('b','Estimée moyenne',0,0.4);
+    legend([hTirage hMoy hRef], {sprintf('Estimées (%d tirages)', nTirages), ...
+           'Estimée moyenne', 'Modèle de référence'}, 'Location', 'northeast');
 
     % Écriture du nombre de fenêtres de la méthode de Welch
     Pf = floor((nt-N)/(N-R)) + 1;
-    text(0.75,0.8,['Nombre de fenêtres = ',num2str(Pf)],'Units','normalized');
+    text(0.02,0.9,['Nombre de fenêtres = ',num2str(Pf)],'Units','normalized');
 
-    % Tracé de la phase du modèle de référence et de l'estimée moyenne
+    % Tracé de la phase de l'estimée moyenne et du modèle de référence
+    % (axe limité autour de la phase de référence)
     defplot(2,1,2,1)
-    plot(freq0,phasesysd,'r')
+    plot(freq,180/pi*(phiRef + angle(mean(hfreqs,1)./href)),'b','LineWidth',1.2)
     hold on
-    plot(freq,180/pi*unwrap(angle(mean(hfreqs,1))),'b')
+    plot(freq0,phasesysd,'r--','LineWidth',1.2)
+    ylim([min(phasesysd)-200, max(phasesysd)+100]);
     ylabel('Phase (°)');
     xlabel('f (Hz)');
 
     % Titre général de la figure (description du cas)
-    sgtitle(descriptionCas);
+    sgtitle(descriptionCas, 'FontSize', 10);
+
+    % Indicateurs de qualité de l'identification dans la bande 1-4 Hz,
+    % calculés par rapport au modèle de référence aux fréquences estimées :
+    %   biais      : moyenne sur f de |moyenne des estimées - H| / |H|
+    %   écart type : moyenne sur f de l'écart type des estimées / |H|
+    hmoy       = mean(hfreqs,1);
+    biaisRel   = mean(abs(hmoy - href)./abs(href));
+    ecartRel   = mean(sqrt(mean(abs(hfreqs - hmoy).^2,1))./abs(href));
+    erreurRel  = mean(sqrt(mean(abs(hfreqs - href).^2,1))./abs(href));
+    fprintf(['   fenêtres = %d, résolution = %.4f Hz (%d points dans 1-4 Hz) : ' ...
+             'biais = %.1f %%, écart type = %.1f %%, erreur quadratique = %.1f %%\n'], ...
+            Pf, 1/(N*dt), numel(freq), 100*biaisRel, 100*ecartRel, 100*erreurRel);
+    resultats = [resultats; c, N, strcmpi(nomFenetre,'hanning'), tauxR, avecBruitMesure, ...
+                 Pf, 1/(N*dt), biaisRel, ecartRel, erreurRel]; %#ok<AGROW>
+    figWelch(end+1) = gcf; %#ok<SAGROW>
+    if avecBruitMesure, suffixe = 'avec_bruit'; else, suffixe = 'sans_bruit'; end
+    nomsWelch{end+1} = sprintf('welch_cas%d_%s', c, suffixe); %#ok<SAGROW>
+end
+end
+
+%% Synthèse de l'étude paramétrique (sections 2.4 et 2.5)
+fprintf('\nSynthèse de la méthode de Welch (%d tirages, bande 1-4 Hz)\n', nTirages);
+fprintf('%4s %6s %10s %6s %8s %9s %8s %9s %11s %9s\n', 'cas', 'N', 'fenêtre', 'R', ...
+        'bruit', 'fenêtres', 'df (Hz)', 'biais', 'écart type', 'erreur');
+nomsFenetre = {'rect.', 'hanning'};
+nomsBruit   = {'non', 'S/B=5'};
+for i = 1:size(resultats,1)
+    r = resultats(i,:);
+    fprintf('%4d %6d %10s %5d%% %8s %9d %8.4f %8.1f%% %10.1f%% %8.1f%%\n', r(1), r(2), ...
+            nomsFenetre{r(3)+1}, round(100*r(4)), nomsBruit{r(5)+1}, r(6), r(7), ...
+            100*r(8), 100*r(9), 100*r(10));
+end
+
+% Figure de synthèse lorsque plusieurs cas sont exécutés
+figSynthese = [];
+if numel(listeCasExecutes) > 1
+    figSynthese = figure('Position', [100 100 900 600]);
+    etiquettes  = cell(1, numel(listeCasExecutes));
+    for i = 1:numel(listeCasExecutes)
+        p = casEtude{listeCasExecutes(i)};
+        if isempty(p{1}), nTxt = 'nt'; else, nTxt = num2str(p{1}); end
+        if strcmpi(p{2}, 'hanning'), fTxt = 'Han'; else, fTxt = 'Rect'; end
+        etiquettes{i} = sprintf('%d: %s %s %d%%', listeCasExecutes(i), nTxt, fTxt, round(100*p{3}));
+    end
+    grandeurs = {8, 'Biais relatif (%)'; 9, 'Écart type relatif (%)'};
+    for g = 1:2
+        subplot(2,1,g)
+        valeurs = zeros(numel(listeCasExecutes), numel(listeBruitMesure));
+        for j = 1:numel(listeBruitMesure)
+            lignes = resultats(:,5) == listeBruitMesure(j);
+            valeurs(:,j) = 100*resultats(lignes, grandeurs{g,1});
+        end
+        bar(categorical(etiquettes, etiquettes), valeurs);
+        set(gca, 'YScale', 'log');
+        ylim([10^floor(log10(min(valeurs(:)))), 10^ceil(log10(max(valeurs(:))))]);
+        ylabel(grandeurs{g,2});
+        grid on
+        legend(nomsBruit(listeBruitMesure+1), 'Location', 'northeast');
+        if g == 1
+            title('Méthode de Welch : biais et écart type de l''estimée (bande 1-4 Hz)');
+        else
+            xlabel('Cas : N, fenêtre, recouvrement');
+        end
+    end
+end
+
+%% Export des figures principales (optionnel)
+if sauverFigures
+    dossierFigures = fullfile(racine, 'figures');
+    if ~exist(dossierFigures, 'dir'), mkdir(dossierFigures); end
+    listeFig = [{figAutocorr, 'autocorrelation_bruit'; figSinus, 'periodogramme_sinus'; ...
+                 figStat(1), 'stat_periodogramme_nt512'; figStat(2), 'stat_periodogramme_nt64'; ...
+                 figReponse, 'reponse_modele_reference'; figReference, 'fonction_transfert_reference'}; ...
+                 [num2cell(figWelch(:)), nomsWelch(:)]];
+    if ~isempty(figSynthese)
+        listeFig(end+1,:) = {figSynthese, 'synthese_welch'};
+    end
+    for i = 1:size(listeFig,1)
+        exportgraphics(listeFig{i,1}, fullfile(dossierFigures, [listeFig{i,2} '.png']), 'Resolution', 110);
+    end
+    fprintf('\n%d figures enregistrées dans %s\n', size(listeFig,1), dossierFigures);
 end

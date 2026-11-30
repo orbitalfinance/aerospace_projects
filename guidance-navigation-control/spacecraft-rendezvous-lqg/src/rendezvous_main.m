@@ -161,7 +161,7 @@ R = eye(2);
 Kc = lqr(A, B, Q, R, 0);       % last argument: cross-weighting matrix N = 0
 damp(A - B*Kc)                 % closed-loop dynamics of the state feedback
 BO = ss(A, B, Kc, 0);          % loop transfer broken at the plant input
-marge_module = 1/hinfnorm(inv(eye(2) + BO))   % multivariable modulus margin = 1/||S||inf
+marge_module = 1/norm(inv(eye(2) + BO), Inf)   % multivariable modulus margin = 1/||S||inf
 
 % Single-loop stability margins
 % Loop opened on z (x-channel closed)
@@ -205,7 +205,7 @@ allmargin(BFz_lqg(2,2))
 figure; margin(BFz_lqg(2,2)); grid on;
 
 % Multivariable modulus margin
-mmodule = 1/hinfnorm(inv(eye(2) + BOlqg))
+mmodule = 1/norm(inv(eye(2) + BOlqg), Inf)
 
 % Frequency response of the LQG controller
 figure; bode(Klqg); grid on;
@@ -240,7 +240,7 @@ Kf = lqr(A', C', W1, V);
 Kf1 = Kf';
 Klqg1 = ss(A - B*Kc - Kf1*C + Kf1*D*Kc, Kf1, Kc, 0);
 BOlqg1 = Klqg1*G;
-mmodule1 = 1/hinfnorm(inv(eye(2) + BOlqg1))
+mmodule1 = 1/norm(inv(eye(2) + BOlqg1), Inf)
 
 BFx_lqg1 = feedback(BOlqg1, 1, 2, 2);
 allmargin(BFx_lqg1(1,1))
@@ -340,8 +340,8 @@ marge_mod = 1/norm(inv(eye(2) - G*Kopt), inf)
 
 % Relative importance of the cross couplings
 BF = feedback(G, -Kopt)        % close all loops
-coupling_z_to_x = hinfnorm(BF(2,1))
-coupling_x_to_z = hinfnorm(BF(1,2))
+coupling_z_to_x = norm(BF(2,1), Inf)
+coupling_x_to_z = norm(BF(1,2), Inf)
 
 %% 2.2 - When the frequencies wperf and wrl get closer, the trade-off gets harder
 wperf = 4;                     % previously 0.3 rad/s
@@ -378,8 +378,8 @@ Kzopt = zpk(CLopt.Block.Kzs);
 Kopt = blkdiag(Kzopt, Kxopt);
 
 BF = feedback(G, -Kopt)
-coupling_z_to_x = hinfnorm(BF(2,1))
-coupling_x_to_z = hinfnorm(BF(1,2))
+coupling_z_to_x = norm(BF(2,1), Inf)
+coupling_x_to_z = norm(BF(1,2), Inf)
 figure; viewGoal([Req1, Req2, Req3, Req4, Req5, Req6], CLopt);
 
 %% Part 3 - Docking (Section 2.3)
@@ -496,9 +496,15 @@ function closed_loop_case(X_0, Xf, A, B, Cfun, C_T, T, caseTitle)
     u_cl = @(tt, X) -B'*expm(-A'*tt)*((C_T - Cfun(tt))\(expm(-A*tt)*(X - Xf)));
     f_cl = @(tt, X) A*X + B*u_cl(tt, X);
 
-    t_end = 0.999*T;                              % gain is infinite at t = T
-    opts = odeset('RelTol', 1e-9, 'AbsTol', 1e-8);
+    % The gain is infinite at t = T: C(T) - C(t) tends to a singular matrix,
+    % so the integration stops at 0.99 T and the expected near-singularity
+    % warnings are silenced only inside this integration.
+    t_end = 0.99*T;
+    opts = odeset('RelTol', 1e-8, 'AbsTol', 1e-6);
+    wState = warning('off', 'MATLAB:nearlySingularMatrix');
+    wCleanup = onCleanup(@() warning(wState));
     [t_cl, X_cl] = ode45(f_cl, [0 t_end], X_0, opts);
+    clear wCleanup
     X_cl = X_cl';
 
     % Open-loop trajectory and commands on the same time grid

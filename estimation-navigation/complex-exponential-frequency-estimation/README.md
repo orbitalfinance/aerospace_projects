@@ -53,8 +53,7 @@ Both figures show the CRB (solid black) and the theoretical variance of $\hat\om
 
 ```
 complex-exponential-frequency-estimation/
-├── src/estimation_frequence_exponentielle.m   Monte-Carlo simulation (French comments)
-└── report/report_Mancuso_Cavalieri.pdf        handout with handwritten derivations (in French)
+└── src/estimation_frequence_exponentielle.m   Monte-Carlo simulation (French comments)
 ```
 
 ## How to run
@@ -90,7 +89,3 @@ Not covered:
 
 - The theoretical derivations (high-SNR phase model, covariance of the phase-difference noise, ML on $\Delta\phi$, variances) are handwritten in the report and are not reproduced in code.
 - No refinement of the ML estimate beyond the zero-padded FFT grid (no interpolation or Newton step), and no study of the SNR threshold below which the estimators break down beyond what the figures show.
-
-## Report
-
-[report/report_Mancuso_Cavalieri.pdf](report/report_Mancuso_Cavalieri.pdf) is written in **French**. It is a scan of the course handout with the students' handwritten derivations, followed by the simulation results.

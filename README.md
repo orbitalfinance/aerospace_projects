@@ -50,13 +50,12 @@ Each project follows the same structure:
 | `data/` | input data (`.mat`, maps) |
 | `lib/` | helper functions provided by the course |
 | `figures/` | result figures |
-| `report/` | written report (PDF) |
 
 ## Running the code
 
 - MATLAB **R2021b or later**. The toolboxes each project needs are listed in its README.
 - Open MATLAB in the project folder and run the main script from `src/`. Every script sets up its own paths relative to its location, so it can be run from any working folder.
-- Code comments follow the language of the original report: **French** for the flutter-identification and frequency-estimation projects, **English** for all the others.
+- Code comments are in **French** for the flutter-identification and frequency-estimation projects (as originally written) and in **English** for all the others.
 
 ## Author
 

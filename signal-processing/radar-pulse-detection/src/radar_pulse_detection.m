@@ -33,8 +33,12 @@
 %       radar_pulse_detection
 %   Required toolboxes: Signal Processing Toolbox (xcorr),
 %                       Statistics and Machine Learning Toolbox (normpdf).
+%   Set SAVE_FIGURES = true to export the key figures (PNG) to ../figures.
 
 clear; close all; clc;
+
+SAVE_FIGURES = false;   % true: export the key figures to ../figures
+rng(1);                 % fixed seed: reproducible noise realisations
 
 %% Question 4 - Transmitted waveform (rectangular pulse)
 
@@ -51,7 +55,7 @@ t = 0:Ts:(Tr-Ts);                   % (s) time vector over one PRI
 e = [ones(1,k_T) zeros(1,K-k_T)];   % transmitted waveform e(t) = 1_[0,T](t)
 
 % Display
-figure;
+fig_pulse = figure;
 plot(t, e)
 xlabel('Time (s)')
 ylabel('$e(t)$', 'Interpreter', 'latex')
@@ -81,13 +85,16 @@ SoI = alpha*a;
 
 % Display of the SoI alone (no noise): a delayed rectangular pulse scaled
 % by the complex amplitude alpha (real and imaginary parts)
+% (arg(alpha) = 45 deg, so the real and imaginary parts are equal: the
+% imaginary part is drawn dashed to keep both curves visible)
 figure;
-plot(t, real(SoI)); hold on
-plot(t, imag(SoI));
+plot(t, real(SoI), 'LineWidth', 2.5); hold on
+plot(t, imag(SoI), '--', 'LineWidth', 1.5);
 xlabel('Time (s)')
 ylabel('$\alpha\,a(t)$', 'Interpreter', 'latex')
 legend('$\Re(\alpha a)$', '$\Im(\alpha a)$', 'Interpreter', 'latex')
-title('Signal of interest \alpha a (rectangular pulse)')
+title('Signal of interest \alpha a (rectangular pulse, arg \alpha = 45 deg)')
+ylim([-1 1.2*abs(alpha)])
 
 %% Question 6 - Complex AWGN and received signal
 
@@ -101,7 +108,7 @@ n   = complex(n_r, n_i);
 x = SoI + n;
 
 % Display
-figure;
+fig_rx_pulse = figure;
 plot(t, real(x)); hold on
 plot(t, imag(x));
 xlabel('Time (s)')
@@ -145,7 +152,7 @@ end
 % Points at which the theoretical Gaussian PDF is evaluated
 tab_n = -5*sqrt(sigma2/2):0.01:5*sqrt(sigma2/2);
 
-figure;
+fig_pdf = figure;
 subplot(2,1,1)
 histogram(n_r, 'Normalization', 'pdf'); hold on        % empirical PDF
 plot(tab_n, normpdf(tab_n, 0, sqrt(sigma2/2)), 'LineWidth', 1.5);  % theoretical PDF
@@ -171,11 +178,12 @@ Sn = abs(fft(n)).^2/K;
 % for both even and odd K)
 f_Hz = ((0:K-1) - floor(K/2))/(K*Ts);
 
-figure;
+fig_psd = figure;
+subplot(2,1,1)
 plot(f_Hz, 10*log10(fftshift(Sn)))
 xlabel('Frequency (Hz)')
 ylabel('$S_n(f)$ (dB)', 'Interpreter', 'latex')
-title('Periodogram of the noise')
+title('Periodogram of the noise (theory: flat at 10log_{10}\sigma^2 = 0 dB)')
 
 %% Question 7(d) - Check of the frequency axis with a complex exponential
 
@@ -186,9 +194,15 @@ f0    = (K/4)/K;
 cc    = gamma*exp(1i*2*pi*f0*(0:K-1));
 Scn   = abs(fft(cc + n)).^2/K;
 
-figure;
-plot(f_Hz, 10*log10(fftshift(Scn)))
-xline(f0/Ts, '--r', 'Expected f_0/T_s');
+subplot(2,1,2)
+plot(f_Hz, 10*log10(fftshift(Scn))); hold on
+xline(f0/Ts, '--r', 'Expected f_0/T_s', 'LabelOrientation', 'horizontal', ...
+      'LabelVerticalAlignment', 'top', 'LabelHorizontalAlignment', 'left');
+[~, i_line] = max(fftshift(Scn));
+fprintf('\nPeriodogram check: line found at %.4g Hz, expected f0/Ts = %.4g Hz\n', ...
+        f_Hz(i_line), f0/Ts);
+fprintf('Noise periodogram: mean level = %.2f dB (theory 10*log10(sigma^2) = %.2f dB)\n', ...
+        10*log10(mean(Sn)), 10*log10(sigma2));
 xlabel('Frequency (Hz)')
 ylabel('$S_{c+n}(f)$ (dB)', 'Interpreter', 'latex')
 title('Periodogram of complex exponential + noise')
@@ -225,19 +239,22 @@ xlabel('Range $R$ (m)', 'Interpreter', 'latex')
 ylabel('$|\breve{R}_{xe}(\tau)|$', 'Interpreter', 'latex')
 title('Range matched filter output (rectangular pulse)')
 
-% Display matched filter output for the noise-free echo (x = a)
-figure;
+% Display matched filter output for the noise-free echo (x = a); the
+% dashed lines mark tau +- T (range R +- c*T/2): first nulls of the triangle
+fig_mf_pulse = figure;
 subplot(2,1,1)
-plot(tab_tau, abs(R_ae))
+plot(tab_tau, abs(R_ae)); hold on
+xline(k_tau*Ts + [-T T], '--r');
 xlabel('Round-trip delay $\tau$ (s)', 'Interpreter', 'latex')
 ylabel('$|\breve{R}_{ae}(\tau)|$', 'Interpreter', 'latex')
-title('Range matched filter output, noise-free echo')
+title('Range matched filter output, noise-free echo (dashed: \tau \pm T)')
 
 subplot(2,1,2)
-plot(tab_r, abs(R_ae))
+plot(tab_r, abs(R_ae)); hold on
+xline((k_tau*Ts + [-T T])*c/2, '--r');
 xlabel('Range $R$ (m)', 'Interpreter', 'latex')
 ylabel('$|\breve{R}_{ae}(\tau)|$', 'Interpreter', 'latex')
-title('Range matched filter output, noise-free echo')
+title('Same output vs range (dashed: R \pm cT/2 = R \pm 15 km)')
 
 %% Question 9(c) - Measured mainlobe width (rectangular pulse)
 
@@ -304,15 +321,22 @@ n   = complex(n_r, n_i);
 
 x = SoI + n;
 
-% Display
-figure;
+% Display (zoom on [0, 2T]: e(t) is zero for t > T)
+fig_chirp = figure;
+subplot(2,1,1)
 plot(t, real(e)); hold on
 plot(t, imag(e));
 xlabel('Time (s)')
 ylabel('$e(t)$', 'Interpreter', 'latex')
 legend('$\Re(e)$', '$\Im(e)$', 'Interpreter', 'latex')
-title('Transmitted waveform (chirp)')
-ylim([-1.25 1.25])
+title('Transmitted waveform (chirp), zoom on [0, 2T]')
+xlim([0 2*T]); ylim([-1.25 1.25])
+subplot(2,1,2)
+plot(t(1:k_T), beta*t(1:k_T))
+xlabel('Time (s)')
+ylabel('$f_i(t) = \beta t$ (Hz)', 'Interpreter', 'latex')
+title('Instantaneous frequency of the chirp (0 to B)')
+xlim([0 2*T])
 
 figure;
 plot(t, real(x)); hold on
@@ -324,11 +348,12 @@ title('Received signal (chirp)')
 
 % Periodogram of the received signal: the chirp occupies [0, B]
 Sx = abs(fft(x)).^2/K;
-figure;
-plot(f_Hz, 10*log10(fftshift(Sx)))
+fig_psd_chirp = figure;
+plot(f_Hz, 10*log10(fftshift(Sx))); hold on
+xline([0 B], '--r', {'0', 'B'}, 'LabelOrientation', 'horizontal');
 xlabel('Frequency (Hz)')
 ylabel('$S_x(f)$ (dB)', 'Interpreter', 'latex')
-title('Periodogram of the received signal (chirp)')
+title('Periodogram of the received signal (chirp): band [0, B]')
 
 % Range matched filter
 R_xe2 = xcorr(x, e);
@@ -355,22 +380,23 @@ title('Range matched filter output (chirp)')
 
 %% Question 14 - Comparison of range resolution: rectangular pulse vs chirp
 
-figure;
+fig_cmp = figure;
 subplot(2,1,1)
-plot(tab_tau, abs(R_xe2)); hold on
-plot(tab_tau, abs(R_xe));
+plot(tab_tau, abs(R_xe)); hold on
+plot(tab_tau, abs(R_xe2));
 xlabel('Round-trip delay $\tau$ (s)', 'Interpreter', 'latex')
 ylabel('$|\breve{R}_{xe}(\tau)|$', 'Interpreter', 'latex')
-legend('Chirp', 'Rectangular pulse')
+legend('Rectangular pulse', 'Chirp')
 title('Range matched filter output: waveform comparison')
 
 subplot(2,1,2)
-plot(tab_r, abs(R_xe2)); hold on
-plot(tab_r, abs(R_xe));
-xlabel('Range $R$ (m)', 'Interpreter', 'latex')
+plot(tab_r/1e3, abs(R_xe)); hold on
+plot(tab_r/1e3, abs(R_xe2));
+xlabel('Range $R$ (km)', 'Interpreter', 'latex')
 ylabel('$|\breve{R}_{xe}(\tau)|$', 'Interpreter', 'latex')
-legend('Chirp', 'Rectangular pulse')
-title('Range matched filter output: waveform comparison')
+legend('Rectangular pulse', 'Chirp')
+title('Zoom around the target (R = 45 km)')
+xlim((k_tau*Ts + [-2 2]*T)*c/2/1e3)
 
 %% Question 14(b) - Measured mainlobe width (chirp) and comparison
 
@@ -401,6 +427,24 @@ fprintf('  processing gain = %.2f dB (theory 10*log10(k_T) = %.2f dB)\n', ...
         10*log10(snr_out/snr_in), 10*log10(k_T));
 fprintf('  resolution ratio (pulse/chirp), peak to first null = %.2f (time-bandwidth B*T = %.0f)\n', ...
         wn_pulse/wn_chirp, B*T);
+
+%% Export of the key figures (optional)
+
+if SAVE_FIGURES
+    figDir = fullfile(fileparts(fileparts(mfilename('fullpath'))), 'figures');
+    if ~exist(figDir, 'dir'), mkdir(figDir); end
+    figList = {fig_rx_pulse,  'received_signal_pulse';
+               fig_pdf,       'noise_pdf';
+               fig_psd,       'noise_periodogram';
+               fig_mf_pulse,  'matched_filter_pulse';
+               fig_chirp,     'chirp_waveform';
+               fig_psd_chirp, 'chirp_periodogram';
+               fig_cmp,       'matched_filter_comparison'};
+    for i = 1:size(figList,1)
+        exportgraphics(figList{i,1}, fullfile(figDir, [figList{i,2} '.png']), 'Resolution', 110);
+    end
+    fprintf('\n%d figures saved in %s\n', size(figList,1), figDir);
+end
 
 %% Local functions
 
@@ -433,13 +477,16 @@ function d = first_null_distance(y, i_pk, Ts)
 % FIRST_NULL_DISTANCE  Mean distance (s) between the peak of |y| at i_pk
 % and the first local minimum on each side (first nulls of the mainlobe).
 % Intended for noise-free outputs.
-y  = abs(y);
+% Values below tol*peak are treated as exact zeros (xcorr is computed by
+% FFT, so the zero part of the triangle carries ~1e-15 round-off ripples).
+y   = abs(y);
+tol = 1e-9*y(i_pk);
 iL = i_pk;
-while iL > 1 && y(iL-1) < y(iL)
+while iL > 1 && y(iL-1) < y(iL) && y(iL) > tol
     iL = iL - 1;
 end
 iR = i_pk;
-while iR < numel(y) && y(iR+1) < y(iR)
+while iR < numel(y) && y(iR+1) < y(iR) && y(iR) > tol
     iR = iR + 1;
 end
 d = (iR - iL)/2*Ts;

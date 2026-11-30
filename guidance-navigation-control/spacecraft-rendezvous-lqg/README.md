@@ -44,7 +44,7 @@ $$
 u^\star(t) = -B^T e^{-A^Tt}\big(C(T)-C(t)\big)^{-1}e^{-At}X(t)
 $$
 
-The gain becomes infinite at $t = T$, so the script integrates this closed loop with `ode45` up to $0.999\,T$ for case 1 and compares it with the open-loop trajectory and command. Because $X_1 = [0,-10,0,0]^T$ is an equilibrium, replacing $X(t)$ by $X(t) - X_1$ gives a closed-loop command that ends at $X_1$ (annex question). This variant is also simulated.
+The gain becomes infinite at $t = T$, so the script integrates this closed loop with `ode45` up to $0.99\,T$ for case 1 and compares it with the open-loop trajectory and command. Because $X_1 = [0,-10,0,0]^T$ is an equilibrium, replacing $X(t)$ by $X(t) - X_1$ gives a closed-loop command that ends at $X_1$ (annex question). This variant is also simulated.
 
 **Revenue and criterion (Q3.7).** $R(t) = \int_t^T \tfrac12 u^2\,d\tau = -\tfrac12\,\psi(t)^TX(t)$ with $\psi(t) = e^{-A^Tt}\psi_0$, so $J = R(0) = -\tfrac12\,\psi_0^TX_0$. The script plots $R(t)$ next to a numerical integral of $u^2/2$. It also plots the Hamiltonian $H = -\tfrac12u^2 + \psi^T(AX+Bu)$, which should stay constant because the problem is autonomous.
 
@@ -74,7 +74,7 @@ spacecraft-rendezvous-lqg/
 ## How to run
 
 - MATLAB **R2021b or later**.
-- Toolboxes: **Control System Toolbox** (`lqr`, `hinfnorm`, `tunableTF`, `systune`, `TuningGoal`, `viewGoal`) and **Symbolic Math Toolbox** (`rendezvous_main.m`, Part 1).
+- Toolboxes: **Control System Toolbox** (`lqr`, `norm(sys, Inf)`, `tunableTF`, `systune`, `TuningGoal`, `viewGoal`) and **Symbolic Math Toolbox** (`rendezvous_main.m`, Part 1).
 
 ```matlab
 run('src/rendezvous_main.m')     % main project (Part 1 is symbolic and takes a while)

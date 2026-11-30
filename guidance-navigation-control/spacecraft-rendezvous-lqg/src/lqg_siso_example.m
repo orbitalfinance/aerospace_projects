@@ -38,7 +38,7 @@ BOlqg = Klqg*G;
 allmargin(BOlqg)
 
 % Modulus margin
-mmodule = 1/hinfnorm(inv(1 + BOlqg))
+mmodule = 1/norm(inv(1 + BOlqg), Inf)
 
 % Frequency response of the controller
 figure; bode(Klqg); grid on;

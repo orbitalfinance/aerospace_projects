@@ -8,7 +8,7 @@ Original French title: *Identification paramétrique des modes de flottement par
 
 ## Objective
 
-The goal is to identify the frequency response of an aeroelastic aircraft model (a reference state-space model with 5 flutter modes, sampled at 128 Hz) from simulated input/output measurements. The analysis band is 1–4 Hz. The method is the Welch averaged-periodogram method. Before that, the lab looks at the statistical properties of the periodogram on simple test signals.
+The goal is to identify the frequency response of an aeroelastic aircraft model (a reference state-space model with 5 flutter modes, sampled at 128 Hz) from simulated input/output measurements. The analysis band is 1-4 Hz. The method is the Welch averaged-periodogram method. Before that, the lab looks at the statistical properties of the periodogram on simple test signals.
 
 ## Method
 

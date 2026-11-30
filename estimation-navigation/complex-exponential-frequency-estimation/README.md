@@ -12,7 +12,7 @@ The goal is to estimate the angular frequency $\omega_0$ of a noisy complex expo
 
 $$x(n) = A\,e^{i(n\omega_0+\theta)} + b(n),\qquad b(n)\sim\mathcal{CN}(0,\sigma^2),\quad n=0,\dots,N-1 .$$
 
-The exact maximum-likelihood (ML) estimator maximises the periodogram, which is expensive to compute. The lab derives simpler estimators based on the signal phase and compares their mean squared error (MSE) with the ML estimator and with the Cramér–Rao bound (CRB), as a function of the signal-to-noise ratio $\mathrm{SNR} = A^2/\sigma^2$.
+The exact maximum-likelihood (ML) estimator maximises the periodogram, which is expensive to compute. The lab derives simpler estimators based on the signal phase and compares their mean squared error (MSE) with the ML estimator and with the Cramér-Rao bound (CRB), as a function of the signal-to-noise ratio $\mathrm{SNR} = A^2/\sigma^2$.
 
 ## Method
 

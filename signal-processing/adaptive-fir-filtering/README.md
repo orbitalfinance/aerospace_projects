@@ -4,7 +4,7 @@
 
 - **School:** ISAE-SUPAERO, Modelling course
 - **Lab:** *Filtrage adaptatif : étude d'un système anti-bruit* (Adaptive filtering: study of an anti-noise system). Lab statement by Ph. Mouyon (ONERA).
-- **Year:** 2022–2023
+- **Year:** 2022-2023
 - **Authors:** Santo Mancuso and Vincenzo Cavalieri
 
 ## Objective

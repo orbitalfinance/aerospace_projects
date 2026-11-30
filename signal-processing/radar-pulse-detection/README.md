@@ -4,7 +4,7 @@
 
 - **School:** ISAE-SUPAERO, Scientific Common Core, 2nd year
 - **Course:** Random Signal Processing, marked seminar BE 4
-- **Year:** 2021–2022
+- **Year:** 2021-2022
 - **Authors:** Santo Mancuso and Lilian Fontalvo
 
 ## Objective

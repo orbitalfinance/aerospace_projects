@@ -147,7 +147,7 @@ With an accelerometer alone there is always a compromise between responsiveness 
 |---|---|
 | ![Roll with gyro, tuning A](figures/roll_with_gyro_tuning_a.png) | ![Roll with gyro, tuning B](figures/roll_with_gyro_tuning_b.png) |
 
-These are two tunings of the 2D filter with the gyrometer. Fusing the gyro rate largely reduces the sensitivity to the lateral shaking at 13–16 s while keeping a good tracking of the manoeuvre. With tuning B the estimate follows the true roll almost exactly.
+These are two tunings of the 2D filter with the gyrometer. Fusing the gyro rate largely reduces the sensitivity to the lateral shaking at 13-16 s while keeping a good tracking of the manoeuvre. With tuning B the estimate follows the true roll almost exactly.
 
 ### 3D EKF
 
@@ -161,7 +161,7 @@ The scripts were cleaned up for publication. The algorithms and the tuning value
 
 - **Measurement Jacobian $J_3$** (all 3D scripts): the factor 2 was missing in the code, although it appears in the derivation. The corrected Jacobian was checked numerically against finite differences.
 - **Covariance update** (all 3D scripts): the code used `P = P - P*K*H`, which is not the Kalman update. It now uses `P = (I - K*H)*P`.
-- **Prediction Jacobian** (7-state 3D filters): the covariance prediction now includes the quaternion–rate (or quaternion–bias) coupling block. Without this block the gyro bias could never be corrected by the measurements.
+- **Prediction Jacobian** (7-state 3D filters): the covariance prediction now includes the quaternion-rate (or quaternion-bias) coupling block. Without this block the gyro bias could never be corrected by the measurements.
 - **`kalman2d_roll_gyro_as_sensor.m`:** the measurement noise matrix was built as `diag([ra; rg])`, which does not match the order of the measurement vector $[g_x, a_y, a_z]$. The gyro variance was also given in (deg/s)² while the measurement is in rad/s. Both are now consistent.
 - **General:** simulation mode is now the default; paths are relative to the script; the infinite loop stops at the end of the data or when the figure is closed; serial time-outs (NaN frames) are skipped before the prediction; and all comments are in English.
 

@@ -1,6 +1,6 @@
-# Aerospace Projects — MATLAB / Simulink
+# Aerospace Projects: MATLAB / Simulink
 
-Engineering projects I carried out in **MATLAB and Simulink** during my studies at **ISAE-SUPAERO** (Toulouse, France), 2021–2023, in the Signals & Systems (SISY) track.
+Engineering projects I carried out in **MATLAB and Simulink** during my studies at **ISAE-SUPAERO** (Toulouse, France), 2021-2023, in the Signals & Systems (SISY) track.
 
 They cover three areas of aerospace engineering: **guidance, navigation & control**, **state estimation**, and **signal processing**. Each project folder has its own README covering the objective, method, equations, how to run it and the results.
 
@@ -15,7 +15,7 @@ They cover three areas of aerospace engineering: **guidance, navigation & contro
 | Estimation | [Frequency estimation of a complex exponential](estimation-navigation/complex-exponential-frequency-estimation) | Maximum-likelihood vs. phase-based estimators, Monte Carlo MSE vs. SNR, Cramér-Rao bound | MATLAB | 2022 |
 | Signal processing | [Flutter mode identification](signal-processing/flutter-mode-identification) | Aeroelastic frequency-response identification, periodogram, Welch method, windowing, discrete Lyapunov equation | MATLAB, Signal Processing & Control System Toolboxes | 2022 |
 | Signal processing | [Radar pulse detection](signal-processing/radar-pulse-detection) | Pulsed radar signal model, complex Gaussian noise, range matched filter, pulse vs. chirp (pulse compression) | MATLAB, Signal Processing Toolbox | 2021 |
-| Signal processing | [Adaptive FIR filtering](signal-processing/adaptive-fir-filtering) | Active noise cancellation in a duct, optimal FIR synthesis, NLMS adaptation, Simulink simulation campaigns | MATLAB, Simulink | 2022–2023 |
+| Signal processing | [Adaptive FIR filtering](signal-processing/adaptive-fir-filtering) | Active noise cancellation in a duct, optimal FIR synthesis, NLMS adaptation, Simulink simulation campaigns | MATLAB, Simulink | 2022-2023 |
 
 ## Skills demonstrated
 
@@ -60,4 +60,4 @@ Each project follows the same structure:
 
 ## Author
 
-**Santo Mancuso** — ISAE-SUPAERO. Some projects were done in pairs; the partner is credited in the project's README.
+**Santo Mancuso**, ISAE-SUPAERO. Some projects were done in pairs; the partner is credited in the project's README.

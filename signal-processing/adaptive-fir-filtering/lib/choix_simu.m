@@ -4,7 +4,9 @@ function [simu, filtre] = choix_simu(k, spec_sim, simulation, filtreRIF)
 %--------------------------------------------------------------------------
 % Preparation of the structures used by the simulation of case number k
 %--------------------------------------------------------------------------
-% The Simulink model uses the structures: simu, canal, source and filtre.
+% The Simulink model uses the structures: simu, canal, source, filtre,
+% mesure (measurement noise standard deviations sigma_bs, sigma_be) and
+% adapt (adaptation step mu and RLS forgetting factor lambda).
 %
 % The structures "canal" and "source" are the same for every simulation.
 %
@@ -51,6 +53,13 @@ else                % plot the performance index
     flagt(2) = 1;
 end
 
+% For the RLS, the swept "step" tab_mu holds the forgetting factor lambda
+if strcmp(filtreRIF.NomAlgo, 'RLS')
+    nom_mu = '\lambda';
+else
+    nom_mu = '\mu';
+end
+
 % Description (for display)
 texte = [];
 texte = add_text(texte, '\bf FILTER:');
@@ -61,11 +70,11 @@ texte = add_text(texte, [...
 if length(tab_mu) == 1
     texte = add_text(texte, [...
     '    Algo   = ',filtreRIF.NomAlgo,...
-    '    \mu   = [',num2str(tab_mu(1),2),']']);
+    '    ',nom_mu,'   = [',num2str(tab_mu(1),4),']']);
 else
     texte = add_text(texte, [...
     '    Algo   = ',filtreRIF.NomAlgo,...
-    '    \mu   = [',num2str(tab_mu(1),2),',',num2str(tab_mu(end),2),']']);
+    '    ',nom_mu,'   = [',num2str(tab_mu(1),4),', ',num2str(tab_mu(end),4),']']);
 end
 
 if length(tab_sigbe) == 1
@@ -111,8 +120,21 @@ simu.texte = texte;
 % Plot flags
 simu.flagt = flagt;
 
-% Pass the parameters to the base workspace
-assignin('base', 'simu', simu);
+% Name of the swept step parameter (for the plots)
+simu.nom_mu = nom_mu;
+
+% Pass the parameters to the base workspace. The measurement noise levels
+% go to the separate tunable variable "mesure" (Cov of the noise blocks
+% b_s and b_e); the base-workspace "simu" is only rewritten when the other
+% settings change (Fast Restart, see "filtre" below).
+mesure.sigbs = simu.sigbs;
+mesure.sigbe = simu.sigbe;
+assignin('base', 'mesure', mesure);
+simu_mdl = rmfield(simu, {'sigbe', 'sigbs'});
+if ~evalin('base', 'exist(''simu'', ''var'')') || ...
+        ~isequal(evalin('base', 'simu'), simu_mdl)
+    assignin('base', 'simu', simu_mdl);
+end
 
 %--------------------------------------------------------------------------
 % Structure "filtre" used by the Simulink model
@@ -123,8 +145,22 @@ filtre = filtreRIF;
 % Adaptation algorithm: number only (name not supported by Simulink R2015b)
 filtre = rmfield(filtre, 'NomAlgo');
 
-% Adaptation step
+% Adaptation step (NLMS/LMS) or forgetting factor (RLS)
 filtre.mu = tab_mu(kmu);
+if strcmp(filtreRIF.NomAlgo, 'RLS')
+    filtre.lambda = tab_mu(kmu);
+end
 
-% Pass the parameters to the base workspace
-assignin('base', 'filtre', filtre);
+% Pass the parameters to the base workspace. The swept quantities (mu,
+% lambda) go to the separate tunable parameter "adapt" of the Adapt_rif
+% block; the base-workspace "filtre" holds the fixed filter settings and is
+% only rewritten when they change, so that eval_perf can run the cases of
+% one sweep with Fast Restart (no recompilation).
+adapt.mu     = filtre.mu;
+adapt.lambda = filtre.lambda;
+assignin('base', 'adapt', adapt);
+filtre_mdl = rmfield(filtre, {'mu', 'lambda'});
+if ~evalin('base', 'exist(''filtre'', ''var'')') || ...
+        ~isequal(evalin('base', 'filtre'), filtre_mdl)
+    assignin('base', 'filtre', filtre_mdl);
+end

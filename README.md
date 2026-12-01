@@ -15,13 +15,13 @@ They cover three areas of aerospace engineering: **guidance, navigation & contro
 | Estimation | [Frequency estimation of a complex exponential](estimation-navigation/complex-exponential-frequency-estimation) | Maximum-likelihood vs. phase-based estimators, Monte Carlo MSE vs. SNR, Cramér-Rao bound | MATLAB | 2022 |
 | Signal processing | [Flutter mode identification](signal-processing/flutter-mode-identification) | Aeroelastic frequency-response identification, periodogram, Welch method, windowing, discrete Lyapunov equation | MATLAB, Signal Processing & Control System Toolboxes | 2022 |
 | Signal processing | [Radar pulse detection](signal-processing/radar-pulse-detection) | Pulsed radar signal model, complex Gaussian noise, range matched filter, pulse vs. chirp (pulse compression) | MATLAB, Signal Processing Toolbox | 2021 |
-| Signal processing | [Adaptive FIR filtering](signal-processing/adaptive-fir-filtering) | Active noise cancellation in a duct, optimal FIR synthesis, NLMS adaptation, Simulink simulation campaigns | MATLAB, Simulink | 2022-2023 |
+| Signal processing | [Adaptive FIR filtering](signal-processing/adaptive-fir-filtering) | Active noise cancellation in a duct, optimal FIR synthesis, NLMS/LMS/RLS adaptation, Simulink simulation campaigns | MATLAB, Simulink | 2022-2023 |
 
 ## Skills demonstrated
 
 - **Control:** classical (PID, margins, Bode/Nyquist), nonlinear (saturation, describing functions), optimal (LQ, LQG, LTR, Pontryagin), robust (structured H∞)
 - **Estimation:** Kalman and extended Kalman filters, quaternion attitude kinematics, particle filters, maximum-likelihood estimation, Cramér-Rao bound
-- **Signal processing:** spectral estimation (periodogram, Welch), matched filtering, adaptive filtering (NLMS)
+- **Signal processing:** spectral estimation (periodogram, Welch), matched filtering, adaptive filtering (NLMS, LMS, RLS)
 - **MATLAB / Simulink:** state-space and transfer-function modelling, Simulink model design and linearisation (`linmod`), scripted simulation campaigns, Monte Carlo studies, Live Scripts, symbolic computation
 
 ## Repository layout

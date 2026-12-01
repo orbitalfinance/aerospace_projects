@@ -58,44 +58,62 @@ DG = riG(1,1);
 sysGd = ss(AG, BG, CG, DG, dt);
 
 %--------------------------------------------------------------------------
+% Frequency-domain approximation error of G*_0 (printed with the plot).
+% In Simu_FIR the filter output is u_k = sum_i riG(i) s_m(k-i), i = 1..N
+% (one-sample delay of the regressor) and u is held between samples
+% (zero-order hold, about dt/2 of delay). Relative residual |F + G|/|F|
+% at a few source frequencies, adding these effects one at a time.
+%--------------------------------------------------------------------------
+if flagt == 1
+    wt  = [1 2 3 4 5];
+    Fj  = squeeze(freqresp(sysFc, wt)).';
+    kk  = (0:N-1)';
+    Gt  = sum(riG.*exp(-1i*kk*wt*dt), 1);       % taps only
+    Gd  = Gt.*exp(-1i*wt*dt);                   % + one-sample delay
+    Gh  = Gd.*(1-exp(-1i*wt*dt))./(1i*wt*dt);   % + zero-order hold
+    fprintf('Relative residual |F+G|/|F| [dB] of G*_0 (dt = %.4f s, N = %d):\n', dt, N);
+    fprintf('  w [rad/s]          :%s\n', sprintf(' %7.0f', wt));
+    fprintf('  taps only          :%s\n', sprintf(' %7.1f', 20*log10(abs(Fj+Gt)./abs(Fj))));
+    fprintf('  + one-sample delay :%s\n', sprintf(' %7.1f', 20*log10(abs(Fj+Gd)./abs(Fj))));
+    fprintf('  + zero-order hold  :%s\n', sprintf(' %7.1f', 20*log10(abs(Fj+Gh)./abs(Fj))));
+end
+
+%--------------------------------------------------------------------------
 % Comparison of the FIR filter G with the duct F
 %--------------------------------------------------------------------------
 if flagt == 1
-    figure;
+    figure('Position', [100 100 1100 600]);
 
-    % Bode diagrams of F and G
+    % Bode diagrams of F and -G (G*_0 approximates -F)
     subplot(121);
-    bode(sysFc, sysGd);
+    opts = bodeoptions;
+    opts.Title.String = '';
+    bodeplot(sysFc, -sysGd, opts);
     grid on;
-    legend('F', 'G', 'Location', 'Best');
+    legend('F', '-G^*_0', 'Location', 'SouthWest');
 
-    % Impulse responses of F and G (G: response to a unit discrete pulse)
-    subplot(13,2,[4 12]);
-    YGimp = filter(riG, 1, [1; zeros(N-1,1)]);
-    TGimp = (0:length(YGimp)-1)'*dt;
-    plot(Tc, riFc); hold on;
-    stairs(TGimp, YGimp); grid on;
-    legend('F impulse response', 'G impulse response', 'Location', 'Best');
-    xlabel('Time (seconds)');
-    title('Time Response');
+    % Impulse responses: f(t) and -g_k/dt (the FIR taps are f(k dt) dt)
+    subplot(222);
+    TGimp = (0:N-1)'*dt;
+    plot(Tc, riFc, 'LineWidth', 1.2); hold on;
+    stairs(TGimp, -riG/dt, 'LineWidth', 1); grid on;
+    legend('f(t): impulse response of F', '-g_k/\Deltat: taps of G^*_0', 'Location', 'NorthEast');
+    xlabel('Time [s]');
+    title(sprintf('Impulse response (N = %d taps, N\\Deltat = %.2f s)', N, N*dt));
 
-    % Step responses of F and G
-    subplot(13,2,[18 26]);
+    % Step responses of F and -G
+    subplot(224);
     [YFstep, TFstep] = step(sysFc);
-    YGstep = filter(riG, 1, ones(N,1));
+    YGstep = filter(-riG, 1, ones(N,1));
     TGstep = (0:length(YGstep)-1)'*dt;
-    plot(TFstep, YFstep); hold on;
-    stairs(TGstep, YGstep); grid on;
-    legend('F step response', 'G step response', 'Location', 'Best');
-    xlabel('Time (seconds)');
+    plot(TFstep, YFstep, 'LineWidth', 1.2); hold on;
+    stairs(TGstep, YGstep, 'LineWidth', 1); grid on;
+    legend('F step response', '-G^*_0 step response', 'Location', 'SouthEast');
+    xlabel('Time [s]');
+    title('Step response');
 
-    % Figure title
-    axes('Units', 'normalized', 'Position', ...
-        [0.01 0.96 0.98 0.01], 'Visible', 'Off');
-    text('Units', 'normalized', ...
-        'Position', [0.3 0], ...
-        'String', '\bf ANTI-NOISE FIR FILTER MATCHED TO \sigma_{b_s}=0', ...
-        'HorizontalAlignment', 'center');
-
+    sgtitle(sprintf(['Anti-noise FIR filter G^*_0 matched to \\sigma_{b_s} = 0 ', ...
+                     '(\\Deltat = %.4f s, Nyquist \\pi/\\Deltat = %.0f rad/s)'], dt, pi/dt), ...
+            'FontWeight', 'bold');
     drawnow;
 end

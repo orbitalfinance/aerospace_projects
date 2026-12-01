@@ -42,19 +42,20 @@ $$y_k = Z(x_k) + v_k,\qquad v_k\sim\mathcal N(0,R_{real}),\quad R_{real}=10^2\ \
 | Filter process noise | $Q = 10\,Q_{real}$ |
 | Filter measurement noise | $R = 10\,R_{real}$ |
 
-The filter noises are inflated on purpose. A larger $Q$ keeps the particle cloud diverse, so it can still find the true trajectory after starting from a wrong point. A larger $R$ makes the likelihood flatter, which avoids early weight degeneracy and absorbs the interpolation errors of the coarse map.
+The filter noises are inflated on purpose (see [D4](#d4-why-use-larger-noises-in-the-filter-than-the-real-ones)).
 
 ## Folder structure
 
 ```
 terrain-aided-navigation-particle-filter/
-├── src/terrain_navigation_particle_filter.m   main script
-└── data/map.asc                               GEBCO bathymetry grid (496 x 700, depth in m)
+├── src/terrain_navigation_particle_filter.m   main script (filter, studies, figures)
+├── data/map.asc                               GEBCO bathymetry grid (496 x 700, depth in m)
+└── figures/                                   figures shown in this README
 ```
 
 ## How to run
 
-- MATLAB R2021b or later (it should also run on versions from R2016b, which added local functions in scripts).
+- MATLAB R2021b or later (tested with R2026b).
 - No toolbox is required.
 
 Run `src/terrain_navigation_particle_filter.m`. The map is loaded relative to the script location. The main options are in *Section 0* and the tuning parameters in *Section 2* of the script:
@@ -65,79 +66,174 @@ Run `src/terrain_navigation_particle_filter.m`. The map is loaded relative to th
 | `numSamples` | 500 | number of particles |
 | `startPoint` | `[50 200]` | initial true position [east north] in grid cells |
 | `initOffset` | `[50; 40]` | initial guess error of the particles |
-| `rngSeed` | `[]` | `[]` for a new random draw at each run, an integer for a reproducible run |
-| `runStudies` | `false` | `true` also runs the discussion studies D1, D2/D3 and D5 (no animation, takes longer) |
+| `rngSeed` | 1 | seed of the main run (`[]` for a new random draw at each run) |
+| `runStudies` | `false` | `true` also runs the discussion studies D1 to D5 (no animation) |
 | `studySeed` | 1 | base seed of the studies |
+| `SAVE_FIGURES` | `false` | `true` saves the figures as PNG (110 dpi) in `figures/` |
 
-The filter itself is the local function `run_filter`, called once with the animated display for the main run, and many times without display by the studies. The true trajectory and the measurements come from the local function `generate_truth`.
+The filter itself is the local function `run_filter`, called once with the animated display for the main run and many times without display by the studies. It also measures the time spent in each stage (prediction, map interpolation, weight update, resampling). The true trajectory and the measurements come from the local function `generate_truth`.
 
-The script produces two figures:
+Run time (R2026b, laptop): under a minute for the default run (animated, 2 figures; the filter itself takes about 12 s with the animation) and 200 to 350 s with `runStudies = true` (6 figures). All the numbers below are printed by the script with the default seeds, so they are reproducible.
 
-- **Figure 1** is animated. It shows the depth contours, the true trajectory (black line), the current true position (black dot), the particle cloud and its 1σ ellipse (red).
-- **Figure 2** shows the east and north errors and the norm of the position error over time. The final position error, the position RMSE, the number of resampling steps and the run time are printed in the Command Window.
+## Results
 
-With `runStudies = true`, three more figures and tables in the Command Window are produced (see [Discussion](#discussion)):
+### Main run
 
-- **Figure 3 (D1):** position error and effective sample size $N_{eff}$, with and without resampling, on the same trajectory with the same random draws.
-- **Figure 4 (D2/D3):** position RMSE over the second half of the run and run time for $N_p$ = 100, 300, 1000 and 3000 particles (5 trajectories per value). The run time is measured for the vectorised filter and for the original per-particle loop; the table also prints the largest difference between the two estimates, which should be zero.
-- **Figure 5 (D5):** true trajectories and mean position error over time for three starting points.
+With the default settings (500 particles, start (50, 200), particles initialised 50 cells east and 40 cells north of the truth with no spread, $R = 10\,R_{real}$, $Q = 10\,Q_{real}$, seed 1), the script prints:
 
-Convergence depends on the starting point. Where the sea floor is flat, the depth carries little position information and the cloud spreads along the iso-depth lines. Where the terrain is rough (slopes, canyons), the cloud quickly shrinks onto the true position. With the default start (a 50/40-cell offset and no initial spread), the filter does not lock on in every run. The outcome depends on the random draw, so run the script several times or add some initial spread (`initVar`) to see both behaviours.
+| Quantity | Value |
+|---|---|
+| Final position error | 13.73 cells |
+| Position RMSE, whole run | 29.09 cells |
+| Position RMSE, second half | 12.00 cells |
+| Resampling steps | 149 of 149 |
+
+![Main run: map, true trajectory and particle cloud at the last step](figures/pf_main_run_map.png)
+
+*Figure 1: depth contours, true trajectory (black), true position and particle cloud with its 1σ ellipse (red) at the last step.*
+
+![Main run: position error](figures/pf_main_run_error.png)
+
+*Figure 2: east, north and total position error of the weighted particle mean.*
+
+The east error goes from 50 cells to about 0 in 80 steps: the particles can only move east by the process noise ($\sqrt{Q_{11}} = 1$ cell per step), so the initial east offset is corrected slowly, by selecting at each resampling the particles whose depth profile fits best. The north error is corrected faster (in 20 steps) but then swings between about -25 and +15 cells, with jumps (for example steps 85 to 100) when the cloud moves to another position that fits the depth profile: the filter process noise in the north direction ($\sqrt{Q_{22}} = 10$ cells per step) spreads the cloud a lot at every step. The ellipse at the end is elongated north-south for the same reason.
+
+## Discussion
+
+Answers to the five discussion questions of the lab statement. Every study runs without display, on the same 20 simulated trajectories (seeds `studySeed + 1` to `studySeed + 20`) and with the same particle noise for every configuration, so that the differences come from the parameter under study. A run is said to "lock on" when its final error is below 10 cells.
+
+### D1: does the standard algorithm (no resampling) work?
+
+**No.** Single run of Figure 3 (seed `studySeed`), then all 20 trajectories:
+
+| Resampling | Final error | RMSE 2nd half | Mean $N_{eff}$ | Final $N_{eff}$ |
+|---|---|---|---|---|
+| multinomial | 15.13 | 11.18 | 146.9 | 452.3 |
+| none (SIS) | 33.80 | 60.19 | 14.4 | 1.0 |
+
+| Resampling (20 trajectories) | Mean final error | Mean RMSE 2nd half | Median RMSE 2nd half | Runs locked on |
+|---|---|---|---|---|
+| multinomial | 18.56 | 29.37 | 23.20 | 8/20 |
+| none (SIS) | 83.99 | 85.68 | 74.19 | 0/20 |
+
+![D1: resampling or not](figures/study_d1_resampling.png)
+
+*Figure 3: position error and effective sample size with and without resampling (same trajectory, same random draws).*
+
+Without resampling (Sequential Importance Sampling), the particles only follow the motion model and the measurements only change their weights. The likelihood is multiplied at every step, so after a few steps all the weight is on one particle: $N_{eff}$ falls to 1 within the first 5 steps and stays there. The estimate then follows a single particle that is never corrected. The short peaks of $N_{eff}$ back to 500 are the safeguard of the code: when all the weights underflow to zero they are reset to uniform, and the estimate jumps (step 40 in Figure 3). With resampling, the particles that agree with the depth measurements are duplicated, the cloud moves towards the high-likelihood region and the error decreases. No SIS run locked on over the 20 trajectories.
+
+### D2: how many particles?
+
+| $N_p$ | Mean RMSE 2nd half | Median RMSE 2nd half | Mean final error | Runs locked on | Time per step (vectorised) |
+|---|---|---|---|---|---|
+| 30 | 47.39 | 43.10 | 53.43 | 2/20 | 0.97 ms |
+| 100 | 38.16 | 31.93 | 34.62 | 7/20 | 1.09 ms |
+| 300 | 37.88 | 29.64 | 29.50 | 9/20 | 1.14 ms |
+| 1000 | 34.69 | 29.37 | 22.92 | 9/20 | 1.60 ms |
+| 3000 | 27.48 | 27.45 | 20.11 | 9/20 | 2.15 ms |
+| 10000 | 42.85 | 27.84 | 36.79 | 6/20 | 4.40 ms |
+
+![D2/D3: number of particles](figures/study_d2_d3_particles.png)
+
+*Figure 4: left, RMSE over the second half of the run for each trajectory (grey) with mean and median; middle, run time per filter step; right, time per stage of the filter (solid: original loop, dashed: vectorised).*
+
+Below 100 particles the cloud is too sparse to contain a particle close to the truth when the terrain becomes informative (2/20 runs lock on with 30 particles). From 300 particles on, the median RMSE stays at 27 to 30 cells and the number of locked runs stops growing (9/20): the remaining error comes from the tuning (initial offset with no initial spread, large north process noise) and from the terrain ambiguity, not from the number of particles. The mean RMSE is driven by the few runs that lock on a wrong position (one run above 200 cells with 10000 particles), so it fluctuates more than the median. **A value between 300 and 1000 particles is a good trade-off for this problem; the default of 500 is in this range.** With the vectorised filter the cost is 1 to 1.6 ms per step up to 1000 particles, so there is no reason to go lower.
+
+### D3: which part of the code is the most sensitive to the number of particles?
+
+Time per filter step, per stage [ms]. The original loop is timed on the first 15 steps of one trajectory (it is too slow for a full study); the vectorised filter is averaged over the 20 full runs. The times vary by 20 to 30 % from one run of the script to the next (machine load); the ratios do not.
+
+| $N_p$ | Version | Prediction | Map `interp2` | Weight update | Resampling |
+|---|---|---|---|---|---|
+| 30 | loop | 0.034 | 27.931 | 0.026 | 0.310 |
+| 300 | loop | 0.048 | 285.929 | 0.050 | 0.287 |
+| 3000 | loop | 0.274 | 3055.463 | 0.137 | 14.792 |
+| 30 | vectorised | 0.025 | 0.872 | 0.020 | 0.038 |
+| 300 | vectorised | 0.048 | 0.877 | 0.041 | 0.085 |
+| 3000 | vectorised | 0.242 | 1.192 | 0.102 | 0.423 |
+| 10000 | vectorised | 0.793 | 1.406 | 0.276 | 1.424 |
+
+- **Weighting, i.e. reading the map depth of every particle with `interp2` in a loop**, is by far the most expensive part: about 1 ms per particle and per step (3055 ms per step for 3000 particles, more than 99 % of the run time). Each call has a large fixed overhead (argument checks, grid set-up). A single vectorised call for all particles costs 0.87 ms for 30 particles and 1.41 ms for 10000: almost only the fixed overhead.
+- **Resampling** is the second one. The original search in the cumulative sum is $O(N_p^2)$: 14.8 ms per step for 3000 particles against 0.29 ms for 300 (52 times more for 10 times more particles). The new version sorts the draws and sweeps the cumulative sum once, $O(N_p \log N_p)$: 0.42 ms for 3000 particles.
+- Prediction and weight update are simple vector operations, linear in $N_p$ and cheap.
+- Not timed here: the animation (`pause` and `set` on $N_p$ points) and the stored particle history `xxu` ($N \times 2 \times N_p$ values) also grow with $N_p$.
+
+Both versions give exactly the same estimate for the same random draws: the largest difference between the loop and vectorised estimates is 0 for every $N_p$ from 30 to 3000.
+
+### D4: why use larger noises in the filter than the real ones?
+
+| $R/R_{real}$ | $Q/Q_{real}$ | Mean final error | Mean RMSE 2nd half | Median RMSE 2nd half | Mean $N_{eff}/N_p$ | Runs locked on |
+|---|---|---|---|---|---|---|
+| 1 | 1 | 49.48 | 56.52 | 45.84 | 0.338 | 2/20 |
+| 10 | 1 | 66.77 | 66.24 | 59.60 | 0.218 | 4/20 |
+| 1 | 10 | 31.00 | 47.67 | 49.46 | 0.150 | 8/20 |
+| 10 | 10 (default) | 18.56 | 29.37 | 23.20 | 0.232 | 8/20 |
+
+![D4: filter noises](figures/study_d4_filter_noises.png)
+
+*Figure 5: mean position error over the 20 runs with the real and the inflated noises.*
+
+With the real noises the filter almost never recovers from the wrong initial guess (2/20). The reasons:
+
+- **Larger $Q$: exploration and diversity.** The particles all start at the same wrong point. With $Q_{real}$ they move by only $\sqrt{0.1} = 0.32$ cells per step east, so the 50-cell east offset cannot be covered in 150 steps, and after each resampling the cloud is made of copies of a few particles (sample impoverishment). A larger $Q$ lets the cloud explore a wider area and keeps it diverse. It is the most important of the two: $Q = 10\,Q_{real}$ alone gives 8/20 locked runs. The high $N_{eff}/N_p$ with the real noises (0.338) is not a good sign: the particles are nearly identical, so they get nearly the same weight, but they are at the wrong place.
+- **Larger $R$: robustness of the weights.** With $R_{real}$ (10 m standard deviation) and slopes of tens of metres per cell, the likelihood is very peaked: a particle one cell away gets a negligible weight, so the weights degenerate at once when the cloud is not exactly on the truth. A larger $R$ flattens the likelihood, keeps several hypotheses alive, and absorbs the model errors that a real system has (map errors and bilinear interpolation of a coarse map, the true trajectory being low-pass filtered while the filter model is not). Here $R$ alone does not help (4/20, larger RMSE), because without a larger $Q$ the cloud cannot reach the truth anyway; combined with the larger $Q$ it gives the best result (mean RMSE 29.37 instead of 47.67, median 23.20).
+
+### D5: why are some starting points better than others?
+
+Three starts, chosen from the mean depth-gradient norm $|\nabla Z|$ of the map along the band crossed by the vehicle (no land in the area the particles can reach): the default start (one of the roughest areas of the map, near the coast), the flattest area of the map (abyssal plain) and a rough area further north-east. Each start is run with the default prior (50/40-cell offset) and with a known start (no offset), to separate the two phases of the problem: finding the vehicle (acquisition) and following it (tracking).
+
+| Start | $\lvert\nabla Z\rvert$ along the track [m/cell] | Prior | Mean final error | Mean RMSE 2nd half | Median RMSE 2nd half | Runs locked on |
+|---|---|---|---|---|---|---|
+| default (50, 200) | 65.8 | offset (50, 40) | 18.56 | 29.37 | 23.20 | 8/20 |
+| flat (160, 320) | 24.6 | offset (50, 40) | 11.25 | 18.67 | 12.89 | 11/20 |
+| rough (200, 380) | 54.9 | offset (50, 40) | 23.76 | 30.16 | 28.62 | 7/20 |
+| default (50, 200) | 65.8 | known start | 20.48 | 22.03 | 18.71 | 10/20 |
+| flat (160, 320) | 24.6 | known start | 13.75 | 22.41 | 14.34 | 12/20 |
+| rough (200, 380) | 54.9 | known start | 8.66 | 9.02 | 7.92 | 11/20 |
+
+![D5: starting points](figures/study_d5_start_points.png)
+
+*Figure 6: true trajectories of the three starts (first run) and mean position error over the 20 runs, with the default prior and with a known start.*
+
+A depth measurement only tells that the vehicle is on one iso-depth line. The position becomes observable when the depth profile along the track is unique, so the information depends on the terrain:
+
+- **Tracking (known start):** the rough area (200, 380) gives by far the best accuracy (mean RMSE 9.02 cells, median 7.92), because each depth sample changes a lot when the position changes by one cell, so the weights discriminate the particles well. On the flat sea floor the depth hardly changes, the weights carry little information and the cloud drifts with the process noise (mean RMSE 22.41). This is the expected effect: the information brought by a measurement grows with the slope.
+- **Acquisition (offset of 50/40 cells, no initial spread):** the ranking changes. The flat area gives the lowest error (median 12.89) and the two rough areas the largest (23.20 and 28.62). On rough terrain the likelihood is very multimodal at the scale of the offset: many positions along the path of the cloud match the measured depth profile for a few steps, so the cloud often locks on a wrong mode and the true position is never sampled. The flat area has a smooth, large-scale depth trend, which guides the cloud towards the truth without creating false matches.
+- **Ambiguous terrain:** the default track runs near the coast, where the depth contours are elongated roughly east-west, parallel to the track (Figure 1). Even from a known start it locks on only 10 times out of 20 (mean RMSE 22.03): a parallel ridge a few cells north gives almost the same depth profile, and the large north process noise of the filter ($\sqrt{Q_{22}} = 10$ cells per step) lets particles jump to it.
+
+So a good starting point is one where the vehicle first crosses terrain that is informative but not ambiguous, and where the prior covers the true position; rough, distinctive terrain then gives the best accuracy.
 
 ## Code clean-up and fixes
 
-The script was cleaned up for publication. The filter structure and the tuning values are the ones from the lab. The following bugs were fixed:
+The script was cleaned up for publication. The filter structure and the tuning values are the ones from the lab. Bugs fixed:
 
 - **Prediction step:** the speed $v_0$ was added to both coordinates (`xu + v0`) instead of only to the east coordinate. It is now `xu + [v0; 0]`. The process noise now uses the `Q` parameter instead of a hard-coded `10*Qreal`.
 - **Time indexing:** the particles predicted to step $k+1$ were weighted with the measurement $y_k$. They are now weighted with $y_{k+1}$ and compared with the true position $x_{k+1}$.
 - **Covariance ellipse:** the principal axes were rotated with `V'` instead of `V`.
 - **Robustness:** if every weight becomes zero, the weights are reset instead of producing NaN.
-- **Estimate:** the estimate is the weighted particle mean instead of the plain mean. Both are equal after a resampling step (uniform weights), which is almost every step with the default threshold; the weighted mean is needed for the run without resampling, where the plain mean ignores the measurements.
-- **Speed:** the depth of all particles is read with one vectorised `interp2` call, and the multinomial resampling sorts the uniform draws and sweeps the cumulative sum once ($O(N_p \log N_p)$ instead of $O(N_p^2)$). Both changes keep the same random draws and the same result; the original versions are kept (`pf.vectorised = false`) and compared in study D3.
-- **General:** the map path is now relative to the script; the per-step `Neff` print and the `tic`/`toc` timing were removed; the `text` variable, which shadowed the built-in function, was renamed; a final error plot was added; and all comments are in English.
+- **Estimate:** the estimate is the weighted particle mean instead of the plain mean. Both are equal after a resampling step (uniform weights); the weighted mean is needed for the run without resampling, where the plain mean ignores the measurements.
 
-## Discussion
+Additions:
 
-Answers to the discussion questions of the lab statement. They are based on the theory and on the code; the numbers for this repository are produced by the studies (`runStudies = true`) and are not quoted here.
-
-### D1: does the standard algorithm (no resampling) work?
-
-No, not on this problem. Without resampling (Sequential Importance Sampling) the particles keep moving with the motion model only, and the measurements only change their weights. The weights are multiplied at every step by a likelihood that is very peaked compared with the spread of the cloud, so after a few steps almost all the weight is on one or two particles: $N_{eff}$ falls towards 1 (weight degeneracy). From then on the estimate follows one particle that is not corrected any more, and since the cloud started away from the truth (`initOffset`), it may never contain a particle close to the true trajectory. Resampling duplicates the particles that agree with the depth measurements and drops the others, so the cloud moves to the high-likelihood region and the filter can converge. Study D1 shows the error and $N_{eff}$ of both versions on the same trajectory and random draws.
-
-### D2: how many particles?
-
-The cloud must cover the initial uncertainty (here a 50 x 40 cell offset with no initial spread, then a process noise of $Q = 10\,Q_{real}$ per step) with enough density so that some particles are close to the true trajectory when the terrain becomes informative. Too few particles (around 100) give a cloud that can lock on a wrong but similar depth profile and does not recover. Beyond some value the error stops decreasing and only the run time grows. A few hundred to about a thousand particles is the expected trade-off for this map and tuning (the default is 500); study D2 shows the RMSE for 100 to 3000 particles over 5 trajectories to choose the value. The answer depends on the starting point (D5) and on the initial uncertainty: a wider prior needs more particles.
-
-### D3: which part of the code is the most sensitive to the number of particles?
-
-- **Weighting with `interp2` in a loop over the particles:** one `interp2` call per particle and per step. Each call has a large fixed overhead (input checks, grid set-up), so this part is $O(N_p)$ with a big constant. It is now replaced by a single vectorised call for all particles.
-- **Resampling search:** the original `resampleMultinomial` searches the cumulative sum linearly for each of the $N_p$ draws, which is $O(N_p^2)$ and becomes the dominant cost for large $N_p$. The new version sorts the draws and sweeps the cumulative sum once, $O(N_p \log N_p)$, with exactly the same indices for the same draws.
-- **Display and storage:** the animation (`pause`, `set` on $N_p$ points) and the stored particle history `xxu` ($N \times 2 \times N_p$) also grow with $N_p$. The studies run without display.
-
-Study D3 times both implementations for each $N_p$ and checks that they give the same estimate.
-
-### D4: why use larger noises in the filter than the real ones?
-
-(Already discussed in [Method](#method).) A larger $Q$ keeps the cloud diverse after each resampling and lets it explore a wider area, which compensates the sample impoverishment and the wrong initial guess. A larger $R$ flattens the likelihood, which slows down the weight degeneracy and absorbs the model errors: bilinear interpolation of a coarse map (one cell is about 926 m), map errors, and the true trajectory being low-pass filtered while the filter model is not.
-
-### D5: why are some starting points better than others?
-
-A depth measurement only constrains the position to an iso-depth line. The position becomes observable when the depth profile along the trajectory is unique, i.e. when the sea floor has strong and varied gradients. Over a flat sea floor (abyssal plain, start (150, 300)) many positions give the same depths: the cloud spreads along the iso-depth lines, the weights barely discriminate the particles and the error stays large or converges slowly. Over rough terrain (slopes, sea mounts, start (430, 230)) each depth sample is very informative and the cloud quickly shrinks onto the true position, provided some particles are close enough at the start. Repetitive terrain (parallel ridges) can also create ambiguous, multimodal posteriors. The three starts were chosen from the mean depth-gradient norm of the map along the band crossed by the vehicle; study D5 shows the mean error over time for each of them.
+- **Speed:** the depth of all particles is read with one vectorised `interp2` call, and the multinomial resampling sorts the uniform draws and sweeps the cumulative sum once. Both keep the same random draws and the same result; the original versions are kept (`pf.vectorised = false`) and compared in D3.
+- **Studies D1 to D5** with 20 trajectories each, fixed seeds, stage timers in the filter, and the optional `SAVE_FIGURES` export.
+- **Reproducibility:** the main run uses a fixed seed by default.
+- **General:** the map path is relative to the script; the per-step `Neff` print was removed; the `text` variable, which shadowed the built-in function, was renamed; legends were added to the map and error figures; all comments are in English.
 
 ## Scope
 
 Covered:
 
 - Bootstrap particle filter with multinomial resampling, animated main run and error plot.
-- Optional studies: resampling or not (D1), number of particles and run time (D2/D3), starting point (D5), all reproducible with fixed seeds.
-- Vectorised weighting and $O(N_p \log N_p)$ resampling, with the original versions kept for comparison.
-- Written answers to the discussion questions D1 to D5.
+- The five discussion questions of the lab, each answered with a reproducible study and a figure.
+- Vectorised weighting and $O(N_p \log N_p)$ resampling, checked against the original versions.
 
 Not covered:
 
-- No figure or number from the studies is included: they must be generated in MATLAB with `runStudies = true` (the scripts could not be run for this version).
-- Other resampling schemes (systematic, stratified, residual), regularised or auxiliary particle filters, and a full map-error model are not implemented.
-- The time-varying or position-dependent quality of the map and the real sensor characteristics (altimeter beam footprint, tide, sound speed) are not modelled.
+- Other resampling schemes (systematic, stratified, residual), regularised or auxiliary particle filters.
+- Map errors: the measurements are simulated from the same map as the one used by the filter, so the filter is never tested against a different or degraded map.
+- A joint tuning of the initial spread `initVar`, $Q$ and $R$: the studies keep the lab values (no initial spread, $10\,Q_{real}$, $10\,R_{real}$) and change one factor at a time.
+- Real sensor characteristics (altimeter beam footprint, tide, sound speed).
 
 ## Files provided by the course
 

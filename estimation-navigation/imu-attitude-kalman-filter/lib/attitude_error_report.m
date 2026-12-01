@@ -106,12 +106,14 @@ for k = idx
     subplot(nRows, 2, 2*row - 1);
     plot(t, eulTrue(:, k), 'k', t, eulHat(:, k), 'b-.');
     grid on;
+    xlim(t([1 end]));
     ylabel([names{k} ' [deg]']);
     legend({'true', 'estimated'}, 'Location', 'best');
     title([names{k} ': estimate vs. truth']);
     subplot(nRows, 2, 2*row);
     plot(t, eulErr(:, k), 'r');
     grid on;
+    xlim(t([1 end]));
     ylabel('error [deg]');
     title(sprintf('%s error, RMSE = %.2f deg', names{k}, rmse(k)));
 end
@@ -119,6 +121,7 @@ if ~strcmpi(mode, '2D')
     subplot(nRows, 2, [2*nRows - 1, 2*nRows]);
     plot(t, angErr, 'm');
     grid on;
+    xlim(t([1 end]));
     ylabel('error [deg]');
     title(sprintf('Total attitude error angle, RMSE = %.2f deg', rmseAng));
 end

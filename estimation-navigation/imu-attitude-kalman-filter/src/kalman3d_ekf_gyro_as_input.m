@@ -28,7 +28,10 @@
 % Santo Mancuso, Vincenzo Cavalieri - ISAE-SUPAERO, 2022
 
 %% CONFIGURATION and INITIALISATION
-clear variables; clear global; close all; clc;
+if ~exist('RUN_OPTIONS', 'var')
+    RUN_OPTIONS = struct();     % optional overrides of the settings below (see run_all_filters.m)
+end
+clearvars -except RUN_OPTIONS; clear global; close all; clc;
 rootDir = fileparts(fileparts(mfilename('fullpath')));
 dataDir = fullfile(rootDir, 'data');
 addpath(fullfile(rootDir, 'lib'), dataDir);
@@ -39,6 +42,19 @@ useSimulation = true;           % true: replay simulated data, false: real IMU
 useSimulation_visuals = useSimulation;
 simFile = fullfile(dataDir, 'simimu_3Dmaneuver.mat');
 
+% Display and output switches
+SHOW_ANIMATION = run_option(RUN_OPTIONS, 'SHOW_ANIMATION', true);  % live 3D box + Euler angles (figure 1)
+if ~usejava('desktop')
+    SHOW_ANIMATION = false;     % no live animation in batch / no-display runs
+end
+SAVE_FIGURES = run_option(RUN_OPTIONS, 'SAVE_FIGURES', false);  % write the result figures to figures/
+FIG_TAG = run_option(RUN_OPTIONS, 'FIG_TAG', mfilename);        % base name of the saved figures
+rng(run_option(RUN_OPTIONS, 'SEED', 1));                        % reproducible simulated sensor noise
+% USE_GYRO = false gives the "basic EKF for 3D estimation" of the lab (course
+% template kalman3d.m): same state and measurements, but the prediction is
+% q(k+1) = q(k) (random walk), i.e. accelerometer and magnetometer only.
+USE_GYRO = run_option(RUN_OPTIONS, 'USE_GYRO', true);
+
 %% CALIBRATION
 % Static acquisition: sensor means (ACC0, MAG0, GYR0) and variances
 % (ACCVAR, MAGVAR, GYRVAR). Run at every start so that the calibration and
@@ -46,11 +62,26 @@ simFile = fullfile(dataDir, 'simimu_3Dmaneuver.mat');
 runcalibration;
 
 %% 3D display of the IMU box
-launch3D;
+if SHOW_ANIMATION
+    launch3D;
+end
 
 %% Attitude estimation
-qa = 0.0001;                    % Process noise
-ra = 0.0001;                    % Accelerometer measurement noise
+% Tuning (lab values in brackets: qa = 1e-4, ra = 1e-4)
+% - With the gyro (USE_GYRO = true) the prediction is accurate, so the
+%   quaternion process noise only covers the integration error (1e-8) and
+%   the accelerometer noise includes the inertial acceleration (1e-2 g^2,
+%   0.1 g std). With the lab values the accelerometer dominated and the
+%   lateral shaking was taken as a rotation.
+% - Without the gyro (basic EKF) the random walk must cover the whole
+%   motion: qa = 1e-4, ra = 1e-3 (best of the tested values).
+if USE_GYRO
+    qaDefault = 1e-8;  raDefault = 1e-2;
+else
+    qaDefault = 1e-4;  raDefault = 1e-3;
+end
+qa = run_option(RUN_OPTIONS, 'qa', qaDefault);   % Process noise on the quaternion
+ra = run_option(RUN_OPTIONS, 'ra', raDefault);   % Accelerometer measurement noise [g^2]
 rm = MAGVAR(1:3);               % Magnetometer measurement noise (from calibration)
 Q = diag([qa qa qa qa]);
 R = diag([ra ra ra rm(1) rm(2) rm(3)]);
@@ -71,7 +102,7 @@ else
     imu411('open', COM);
     nSamples = Inf;
 end
-while ii < nSamples && ishghandle(thg_est)
+while ii < nSamples && (~SHOW_ANIMATION || ishghandle(thg_est))
     ii = ii + 1;
     % Read sensor
     [d, xt] = imu411('read'); % Blocking read: paces the loop at 0.01 s on the real IMU
@@ -88,10 +119,14 @@ while ii < nSamples && ishghandle(thg_est)
     xtrue(:, end+1) = xt;
 
     % Predict: quaternion kinematics driven by the gyrometer
-    F = eye(4) + (pi/180)*(dt/2)*[0 -d(2) -d(3) -d(4)
-                                  d(2) 0 d(4) -d(3)
-                                  d(3) -d(4) 0 d(2)
-                                  d(4) d(3) -d(2) 0];
+    if USE_GYRO
+        F = eye(4) + (pi/180)*(dt/2)*[0 -d(2) -d(3) -d(4)
+                                      d(2) 0 d(4) -d(3)
+                                      d(3) -d(4) 0 d(2)
+                                      d(4) d(3) -d(2) 0];
+    else
+        F = eye(4);             % basic 3D EKF (course template): constant attitude
+    end
     X = F*X;
     P = F*P*F' + Q;
 
@@ -128,7 +163,9 @@ while ii < nSamples && ishghandle(thg_est)
 
     % Update 3D visualisation
     DCM_k = quat2dcm(X(1:4)'/norm(X(1:4)));
-    update3D;
+    if SHOW_ANIMATION
+        update3D;
+    end
 end
 imu411('close');
 
@@ -139,4 +176,7 @@ imu411('close');
 % simulation mode: on the real IMU no true attitude is available.
 if useSimulation
     attErr = attitude_error_report(obs, xtrue, xhat, '3D', mfilename);
+    if SAVE_FIGURES
+        save_figure(gcf, rootDir, [FIG_TAG '_error']);
+    end
 end

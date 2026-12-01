@@ -30,7 +30,10 @@
 % Santo Mancuso, Vincenzo Cavalieri - ISAE-SUPAERO, 2022
 
 %% CONFIGURATION and INITIALISATION
-clear variables; clear global; close all; clc;
+if ~exist('RUN_OPTIONS', 'var')
+    RUN_OPTIONS = struct();     % optional overrides of the settings below (see run_all_filters.m)
+end
+clearvars -except RUN_OPTIONS; clear global; close all; clc;
 rootDir = fileparts(fileparts(mfilename('fullpath')));
 dataDir = fullfile(rootDir, 'data');
 addpath(fullfile(rootDir, 'lib'), dataDir);
@@ -41,6 +44,15 @@ useSimulation = true;           % true: replay simulated data, false: real IMU
 useSimulation_visuals = useSimulation;
 simFile = fullfile(dataDir, 'simimu_3Dmaneuver.mat');
 
+% Display and output switches
+SHOW_ANIMATION = run_option(RUN_OPTIONS, 'SHOW_ANIMATION', true);  % live 3D box + Euler angles (figure 1)
+if ~usejava('desktop')
+    SHOW_ANIMATION = false;     % no live animation in batch / no-display runs
+end
+SAVE_FIGURES = run_option(RUN_OPTIONS, 'SAVE_FIGURES', false);  % write the result figures to figures/
+FIG_TAG = run_option(RUN_OPTIONS, 'FIG_TAG', mfilename);        % base name of the saved figures
+rng(run_option(RUN_OPTIONS, 'SEED', 1));                        % reproducible simulated sensor noise
+
 %% CALIBRATION
 % Static acquisition: sensor means (ACC0, MAG0, GYR0) and variances
 % (ACCVAR, MAGVAR, GYRVAR). Run at every start so that the calibration and
@@ -48,22 +60,35 @@ simFile = fullfile(dataDir, 'simimu_3Dmaneuver.mat');
 runcalibration;
 
 %% 3D display of the IMU box
-launch3D;
+if SHOW_ANIMATION
+    launch3D;
+end
 
 %% Attitude estimation
-qa = 0.0001;                    % Process noise
-ra = 0.000001;                  % Accelerometer measurement noise
-% Magnetometer and gyrometer noises: calibrated variances from
-% runcalibration. The gyro variance is converted from (deg/s)^2 to
-% (rad/s)^2 because the gyro measurement is used in rad/s.
-rm = MAGVAR(1:3)';                    % [gauss^2]
-rg = deg2rad(1)^2*GYRVAR(1:3)';       % [(rad/s)^2]
+% Tuning (lab values in brackets: qa = qw = 1e-4, ra = 1e-6)
+% - qa: process noise on the quaternion. The quaternion is propagated by
+%   the rate states, so only the discretisation error remains: 1e-8. With
+%   1e-4 the quaternion is free to follow every accelerometer reading.
+% - qw: random walk on the body rates (angular acceleration). Results are
+%   the same from 1e-2 to 1 (rad/s)^2 per step because the gyro
+%   measurement drives the rate states.
+% - ra: 1e-2 g^2 (0.1 g std) instead of 1e-6 g^2. The lab value is 30
+%   times smaller than the calibrated sensor noise (ACCVAR, about 3e-5 g^2)
+%   and ignores the inertial acceleration, so the filter followed the
+%   lateral shaking (up to 0.29 g) as if it were a rotation.
+% - rm, rg: calibrated variances. The gyro variance is converted from
+%   (deg/s)^2 to (rad/s)^2 because the gyro measurement is used in rad/s.
+qa = run_option(RUN_OPTIONS, 'qa', 1e-8);                     % Process noise on the quaternion
+qw = run_option(RUN_OPTIONS, 'qw', 1e-2);                     % Process noise on p, q, r [(rad/s)^2]
+ra = run_option(RUN_OPTIONS, 'ra', 1e-2);                     % Accelerometer measurement noise [g^2]
+rm = MAGVAR(1:3)';                                            % Magnetometer measurement noise [gauss^2]
+rg = run_option(RUN_OPTIONS, 'rgScale', 1)*deg2rad(1)^2*GYRVAR(1:3)';  % Gyrometer noise [(rad/s)^2]
 % Former tuning experiment: very large values, so that the magnetometer
 % and the gyrometer are almost ignored (accelerometer-only behaviour, yaw
 % not observable). Uncomment to reproduce it:
 % rm = (10e5)*ones(1,3);
 % rg = (10e5)*ones(1,3);
-Q = diag([qa qa qa qa qa qa qa]);
+Q = diag([qa qa qa qa qw qw qw]);
 R = diag([ra ra ra rm(1) rm(2) rm(3) rg(1) rg(2) rg(3)]);
 X = [1 0 0 0 0 0 0]';           % State: quaternion + p,q,r
 P = 1000*eye(7);
@@ -82,7 +107,7 @@ else
     imu411('open', COM);
     nSamples = Inf;
 end
-while ii < nSamples && ishghandle(thg_est)
+while ii < nSamples && (~SHOW_ANIMATION || ishghandle(thg_est))
     ii = ii + 1;
     % Read sensor
     [d, xt] = imu411('read'); % Blocking read: paces the loop at 0.01 s on the real IMU
@@ -157,7 +182,9 @@ while ii < nSamples && ishghandle(thg_est)
 
     % Update 3D visualisation
     DCM_k = quat2dcm(X(1:4)'/norm(X(1:4)));
-    update3D;
+    if SHOW_ANIMATION
+        update3D;
+    end
 end
 imu411('close');
 
@@ -168,4 +195,7 @@ imu411('close');
 % simulation mode: on the real IMU no true attitude is available.
 if useSimulation
     attErr = attitude_error_report(obs, xtrue, xhat, '3D', mfilename);
+    if SAVE_FIGURES
+        save_figure(gcf, rootDir, [FIG_TAG '_error']);
+    end
 end

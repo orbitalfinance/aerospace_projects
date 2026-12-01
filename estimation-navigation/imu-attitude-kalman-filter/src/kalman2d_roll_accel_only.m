@@ -30,7 +30,10 @@
 % Santo Mancuso, Vincenzo Cavalieri - ISAE-SUPAERO, 2022
 
 %% CONFIGURATION and INITIALISATION
-clear variables; clear global; close all; clc;
+if ~exist('RUN_OPTIONS', 'var')
+    RUN_OPTIONS = struct();     % optional overrides of the settings below (see run_all_filters.m)
+end
+clearvars -except RUN_OPTIONS; clear global; close all; clc;
 rootDir = fileparts(fileparts(mfilename('fullpath')));
 dataDir = fullfile(rootDir, 'data');
 addpath(fullfile(rootDir, 'lib'), dataDir);
@@ -41,6 +44,15 @@ useSimulation = true;           % true: replay simulated data, false: real IMU
 useSimulation_visuals = useSimulation;
 simFile = fullfile(dataDir, 'simimu_2Dmaneuver.mat');
 
+% Display and output switches
+SHOW_ANIMATION = run_option(RUN_OPTIONS, 'SHOW_ANIMATION', true);  % live 3D box + Euler angles (figure 1)
+if ~usejava('desktop')
+    SHOW_ANIMATION = false;     % no live animation in batch / no-display runs
+end
+SAVE_FIGURES = run_option(RUN_OPTIONS, 'SAVE_FIGURES', false);  % write the result figures to figures/
+FIG_TAG = run_option(RUN_OPTIONS, 'FIG_TAG', mfilename);        % base name of the saved figures
+rng(run_option(RUN_OPTIONS, 'SEED', 1));                        % reproducible simulated sensor noise
+
 %% CALIBRATION
 % Static acquisition: sensor means (ACC0, MAG0, GYR0) and variances
 % (ACCVAR, MAGVAR, GYRVAR). Run at every start so that the calibration and
@@ -48,12 +60,16 @@ simFile = fullfile(dataDir, 'simimu_2Dmaneuver.mat');
 runcalibration;
 
 %% 3D display of the IMU box
-launch3D;
+if SHOW_ANIMATION
+    launch3D;
+end
 
 %% Attitude estimation
-qa = 0.001;          % Process noise on the roll angle: the smaller it is,
-                     % the more the (constant-angle) model is trusted
-ra = ACCVAR(2:3);    % Accelerometer measurement noise (y, z)
+% Baseline tuning of the lab. Only the ratio qa/ra matters for this
+% filter (see the Q/R study in run_all_filters.m and in the README).
+qa = run_option(RUN_OPTIONS, 'qa', 0.001);  % Process noise on the roll angle [rad^2]: the smaller
+                                            % it is, the more the constant-angle model is trusted
+ra = run_option(RUN_OPTIONS, 'raScale', 1)*ACCVAR(2:3);  % Accelerometer measurement noise (y, z) [g^2]
 Q = diag(qa);
 R = diag(ra);
 X = 0;               % State: rotation about x (rad)
@@ -74,7 +90,7 @@ else
     imu411('open', COM);
     nSamples = Inf;
 end
-while ii < nSamples && ishghandle(thg_est)
+while ii < nSamples && (~SHOW_ANIMATION || ishghandle(thg_est))
     ii = ii + 1;
     % Read sensor
     [d, xt] = imu411('read'); % Blocking read: paces the loop at 0.01 s on the real IMU
@@ -105,7 +121,9 @@ while ii < nSamples && ishghandle(thg_est)
     % Update visualisation
     xhat(:, end+1) = [angle2quat(0, 0, X)'; zeros(3,1)];
     DCM_k = angle2dcm(0, 0, X, 'ZYX');
-    update3D;
+    if SHOW_ANIMATION
+        update3D;
+    end
 end
 imu411('close');
 
@@ -116,6 +134,9 @@ imu411('close');
 % simulation mode: on the real IMU no true attitude is available.
 if useSimulation
     attErr = attitude_error_report(obs, xtrue, xhat, '2D', mfilename);
+    if SAVE_FIGURES
+        save_figure(gcf, rootDir, [FIG_TAG '_error']);
+    end
 end
 
 % Tuning notes

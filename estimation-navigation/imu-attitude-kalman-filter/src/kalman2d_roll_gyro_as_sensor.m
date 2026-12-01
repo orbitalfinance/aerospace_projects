@@ -28,7 +28,10 @@
 % Santo Mancuso, Vincenzo Cavalieri - ISAE-SUPAERO, 2022
 
 %% CONFIGURATION and INITIALISATION
-clear variables; clear global; close all; clc;
+if ~exist('RUN_OPTIONS', 'var')
+    RUN_OPTIONS = struct();     % optional overrides of the settings below (see run_all_filters.m)
+end
+clearvars -except RUN_OPTIONS; clear global; close all; clc;
 rootDir = fileparts(fileparts(mfilename('fullpath')));
 dataDir = fullfile(rootDir, 'data');
 addpath(fullfile(rootDir, 'lib'), dataDir);
@@ -39,6 +42,15 @@ useSimulation = true;           % true: replay simulated data, false: real IMU
 useSimulation_visuals = useSimulation;
 simFile = fullfile(dataDir, 'simimu_2Dmaneuver.mat');
 
+% Display and output switches
+SHOW_ANIMATION = run_option(RUN_OPTIONS, 'SHOW_ANIMATION', true);  % live 3D box + Euler angles (figure 1)
+if ~usejava('desktop')
+    SHOW_ANIMATION = false;     % no live animation in batch / no-display runs
+end
+SAVE_FIGURES = run_option(RUN_OPTIONS, 'SAVE_FIGURES', false);  % write the result figures to figures/
+FIG_TAG = run_option(RUN_OPTIONS, 'FIG_TAG', mfilename);        % base name of the saved figures
+rng(run_option(RUN_OPTIONS, 'SEED', 1));                        % reproducible simulated sensor noise
+
 %% CALIBRATION
 % Static acquisition: sensor means (ACC0, MAG0, GYR0) and variances
 % (ACCVAR, MAGVAR, GYRVAR). Run at every start so that the calibration and
@@ -46,13 +58,29 @@ simFile = fullfile(dataDir, 'simimu_2Dmaneuver.mat');
 runcalibration;
 
 %% 3D display of the IMU box
-launch3D;
+if SHOW_ANIMATION
+    launch3D;
+end
 
 %% Attitude estimation
-qa = 0.001;                          % Process noise (angle and rate)
-ra = 10000*ACCVAR(2:3);              % Accelerometer measurement noise (y, z) [g^2]
-rg = 0.1*deg2rad(1)^2*GYRVAR(1);     % Gyrometer measurement noise [(rad/s)^2]
-Q = diag([qa qa]);
+% Tuning (lab values in brackets: qa = qw = 1e-3, raScale = 1e4, rgScale = 0.1)
+% - qa: the angle is the integral of the rate state, so its own process
+%   noise only covers the discretisation error. With qa = 1e-3 rad^2 per
+%   step the accelerometer could pull the angle by several degrees per
+%   step during the lateral shaking; 1e-8 rad^2 (0.006 deg per step) is of
+%   the order of the integrated gyro noise.
+% - qw: random walk on the roll rate (angular acceleration). Not critical
+%   (0.1, 1 and 10 (rad/s)^2 per step gave identical results) because the
+%   gyro measurement noise is much smaller and drives the rate state.
+% - rg: calibrated gyro variance (no extra weight).
+% - ra: 1e3 x calibrated accelerometer variance (about 0.03 g^2, i.e.
+%   0.17 g std): the inertial acceleration of the shaking phase (up to
+%   0.27 g) is treated as measurement noise, not as a rotation.
+qa = run_option(RUN_OPTIONS, 'qa', 1e-8);                         % Process noise on the angle [rad^2]
+qw = run_option(RUN_OPTIONS, 'qw', 1e-2);                         % Process noise on the rate [(rad/s)^2]
+ra = run_option(RUN_OPTIONS, 'raScale', 1e3)*ACCVAR(2:3);         % Accelerometer measurement noise (y, z) [g^2]
+rg = run_option(RUN_OPTIONS, 'rgScale', 1)*deg2rad(1)^2*GYRVAR(1);% Gyrometer measurement noise [(rad/s)^2]
+Q = diag([qa qw]);
 R = diag([rg; ra]);                  % Same order as the measurement vector Y
 X = [0 0]';                          % State: roll angle (rad), roll rate (rad/s)
 P = diag([deg2rad(10)^2; deg2rad(10)^2]);
@@ -71,7 +99,7 @@ else
     imu411('open', COM);
     nSamples = Inf;
 end
-while ii < nSamples && ishghandle(thg_est)
+while ii < nSamples && (~SHOW_ANIMATION || ishghandle(thg_est))
     ii = ii + 1;
     % Read sensor
     [d, xt] = imu411('read'); % Blocking read: paces the loop at 0.01 s on the real IMU
@@ -103,7 +131,9 @@ while ii < nSamples && ishghandle(thg_est)
     % Update visualisation
     xhat(:, end+1) = [angle2quat(0, 0, X(1))'; zeros(3,1)];
     DCM_k = angle2dcm(0, 0, X(1), 'ZYX');
-    update3D;
+    if SHOW_ANIMATION
+        update3D;
+    end
 end
 imu411('close');
 
@@ -114,4 +144,7 @@ imu411('close');
 % simulation mode: on the real IMU no true attitude is available.
 if useSimulation
     attErr = attitude_error_report(obs, xtrue, xhat, '2D', mfilename);
+    if SAVE_FIGURES
+        save_figure(gcf, rootDir, [FIG_TAG '_error']);
+    end
 end
